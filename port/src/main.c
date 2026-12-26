@@ -118,6 +118,8 @@ static u16 scripted(void)
     return pressed;
 }
 
+int frame_number(void) { return shown; }
+
 u16 pad_buttons(void)
 {
     u16 pressed = scripted() | input_buttons(play_state());
@@ -125,6 +127,7 @@ u16 pad_buttons(void)
 #ifdef PILOT
     pressed |= pilot_buttons();
 #endif
+    pressed |= mouse_buttons(play_state(), pressed);
     if (was_menu && pressed)
         return 0xFFFF;
     was_menu = 0;
@@ -147,6 +150,7 @@ void events(void)
         input_event(&e);
         if (!starting && menu_event(&e))
             continue;
+        mouse_moved(&e);
         if (e.type == SDL_EVENT_QUIT) {
             if (window)
                 settings_write_window();
@@ -171,6 +175,8 @@ void events(void)
         if (settings.full_screen != ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0))
             settings.full_screen ^= 1;                  /* it can't be */
     }
+    if (window)
+        mouse_capture(window);
     if (window && SDL_CursorVisible() == (settings.full_screen && !menu_shown()))       /* it is of use only in the menu */
         settings.full_screen && !menu_shown() ? SDL_HideCursor() : SDL_ShowCursor();
 }

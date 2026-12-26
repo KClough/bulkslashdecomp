@@ -3,8 +3,8 @@
 #include "main.h"
 #include "input.h"
 
-const Settings as_on_the_saturn = { .sampling = 1, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1,
+const Settings as_on_the_saturn = { .sampling = 1, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .far_view = 1, .far_objects = 1, .smooth_mesh = 1,
                           .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -78,6 +78,9 @@ static const Line lines[] = {
     { CONTROLS, "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
     { CONTROLS, "Invert left Y", "invert_left", "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
     { CONTROLS, "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
+    { CONTROLS, "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
+    { CONTROLS, "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
+    { CONTROLS, "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
     { NOWHERE, "", "window_width", "", &settings.window_width, 0, 16384, NULL },
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
@@ -314,6 +317,9 @@ static void preset(const Settings *s)
     settings.swap_sticks = was.swap_sticks;
     settings.invert_left = was.invert_left;
     settings.invert_right = was.invert_right;
+    settings.mouse = was.mouse;
+    settings.mouse_speed = was.mouse_speed;
+    settings.invert_mouse = was.invert_mouse;
     settings.full_screen = was.full_screen;
     settings.show_fps = was.show_fps;
     settings.window_width = was.window_width;
@@ -352,7 +358,7 @@ static void press(void)
     else if (line == rows() - 1)
         back();
     else if (page == ON_PAD && line == BUTTONS)
-        input_defaults();
+        input_defaults_all();
     else if (page == ON_PAD)
         asking = 1;
     else

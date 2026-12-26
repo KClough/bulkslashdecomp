@@ -37,6 +37,28 @@ static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a 
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
 
+void input_mouse_buttons(void)
+{
+    static const struct { int button, code; } first[] = { { 5, MOUSE + 1 }, { 6, MOUSE + 3 }, { 4, MOUSE + 2 }, { 10, MOUSE + 4 },
+        { 11, MOUSE + 5 }, { 7, WHEEL }, { 9, WHEEL + 1 } };        /* B, C, A, L, R, X, Z */
+    int i, k;
+
+    for (i = 0; i < BUTTONS; i++)
+        for (k = 0; k < PAD_SLOT; k++)
+            if (bound[i][k] >= MOUSE)
+                return;
+    for (i = 0; i < (int)SDL_arraysize(first); i++)
+        if (!bound[first[i].button][1])
+            bound[first[i].button][1] = first[i].code;
+}
+
+void input_defaults_all(void)
+{
+    input_defaults();
+    if (settings.mouse)
+        input_mouse_buttons();
+}
+
 int input_pad(void) { return gamepad != NULL; }
 
 void input_close(void)

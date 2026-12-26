@@ -39,6 +39,12 @@ Sega's Twin-Stick, for the English version's controller type D. "Swap sticks" ma
 flight only (walk with the left one, fly with the right one) or always; "Invert left Y" and "Invert right Y" turn a stick's
 up and down around, in flight or always. The game's menus, the pause and the talks are never swapped or inverted
 (`play_state`), and the direction buttons and keys stay as they are.
+
+"Mouse steering" (`src/mouse.c`, off at first): moving the mouse turns the robot and points the plane's nose. The game knows
+only buttons, and turns no faster than it always did: the port holds the game's own button for that way until the player has
+turned as far as the mouse says. Keys walk as before. If no mouse button does anything yet, turning it on makes the left one
+B, the right one C, the middle one A, the two at the side L and R, and the wheel X and Z; the page Buttons changes them. The
+pointer is free in the menu and in the pause.
 F1 or the pad's Back button opens the settings: a list of pages (Screen, Picture, Effects, Sound, Volume, Controls, Buttons)
 for keys, pad or mouse. They are kept in `settings.txt` beside the saves. The page Screen has an FPS counter.
 

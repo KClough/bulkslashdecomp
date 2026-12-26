@@ -34,6 +34,7 @@ typedef struct {
     int right_stick;                /* nothing, L and R, or the right one of Sega's Twin-Stick */
     int swap_sticks;                /* 0 to 2: never, as the plane, always: each does what the other did */
     int invert_left, invert_right;  /* the same: up is down */
+    int mouse, mouse_speed, invert_mouse;           /* it steers; 1 to 10 */
     int window_width, window_height;                /* 0: not set yet */
 } Settings;
 extern Settings settings;
