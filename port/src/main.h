@@ -12,6 +12,7 @@ typedef struct {
     int sampling;                   /* 1 to 4: so many dots across and down for one of those */
     int smooth_motion;              /* as many pictures as the monitor shows */
     int far_view;                   /* 0 to 2: so many times farther */
+    int far_objects;                /* the same, for what stands around */
     int full_screen;
     int show_fps;                   /* pictures shown in a second, in a corner */
     int smooth_textures;

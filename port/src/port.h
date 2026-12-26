@@ -91,7 +91,8 @@ extern int stage_number;                            /* 0 to 6 while a stage is p
 u32 stage_place(int which);
 enum { VIEW_MATRIX, CAMERAS, CAMERA, VIEW_DISTANCE, FAR_FADE, MAP_PARTS, BUILDING_SIZES, BUILDING_HIDDEN, TALK_SCENE,
        SECOND_BATTLE, STAGE, SKY_X, SKY_Y, GROUND_MATRIX, SET_SCREEN, SET_SCREEN_MATRIX,
-       PLAYER, PAUSED };
+       PLAYER, PAUSED, OBJECTS, INIT_OBJECTS, NEW_OBJECT, OBJECT_TASK, PLACED_OBJECTS, OBJECT_PLACED, ROOM, STRENGTH,
+       NO_NEW_OBJECTS, LOAD_MAP_SQUARE, MAP_MIDDLE_X, MAP_MIDDLE_Z };
 int play_state(void);                               /* 0: menus and the like, 1: the player is the robot, 2: the plane */
 void wide_frame(void);                              /* once for each of the game's frames */
 int wide_extra(void);                               /* how many of VDP1's dots more on each side */
@@ -99,6 +100,8 @@ int tall_extra(void);                               /* and above and below */
 float panels_out(void);                             /* 0 to 1: how far the panels have moved to the sides */
 void objects_drawn(void);
 int map_is_ours(void);                              /* the game draws its map now, but ours is shown */
+s32 ball_on_screen(u32 place, u32 size, int more, int down);
+void draw_far_objects(void);                        /* far.c */
 int farther(void);                                  /* how much farther one sees, in the game's units */
 
 /* gfs.c */

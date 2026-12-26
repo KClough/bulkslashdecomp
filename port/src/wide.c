@@ -36,12 +36,8 @@ int tall_extra(void) { return extra_down; }
 float panels_out(void) { return slide; }
 
 /* The view distance and what is added to it, in whole steps of the far fade */
-int farther(void)
-{
-    if (stage_number < 0 || settings.far_view < 1)
-        return 0;
-    return (r16s(stage_place(VIEW_DISTANCE)) * settings.far_view) & ~255;
-}
+static int farther_by(int times) { return stage_number < 0 ? 0 : (r16s(stage_place(VIEW_DISTANCE)) * times) & ~255; }
+int farther(void) { return farther_by(SDL_max(settings.far_view, settings.far_objects)); }
 
 /* ---- the panels ---- */
 
@@ -135,7 +131,7 @@ static void now_hidden(void)
 
 /* slCheckOnScreen, for a screen with so many more dots on each side, above and below: how far behind the nearest place a ball is, or less than 0.
  * place is its middle, size twice its radius */
-static s32 ball_on_screen(u32 place, u32 size, int more, int down)
+s32 ball_on_screen(u32 place, u32 size, int more, int down)
 {
     const u32 m = r32u(SGL + 28), distance = r32u(SGL + 104), near = distance >> r8u(SGL + 172);
     s32 at[3], middle[2], radius;
@@ -199,7 +195,7 @@ int map_is_ours(void) { return ours; }
 u32 draw_wide_map(void)
 {
     const u32 view = stage_number >= 0 ? stage_place(VIEW_MATRIX) : 0;
-    const int more = farther();
+    const int more = farther_by(settings.far_view);
     u32 parts, sizes, place;
     s32 eye[3];
     int camera, distance, column, row, x, z, reach, i, k;
@@ -254,5 +250,6 @@ u32 draw_wide_map(void)
         }
     slPopMatrix();
     guest_sp += 16;
+    draw_far_objects();
     return 0;
 }

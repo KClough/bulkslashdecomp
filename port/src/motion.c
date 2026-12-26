@@ -43,7 +43,7 @@ typedef struct {
     u8 kind;
 } Note;
 static Note note, command_notes[MOST_COMMANDS];
-static u32 calls[DRAW_SITES + 1], tree_calls, tree;
+static u32 calls[DRAW_SITES + 2], tree_calls, tree;
 
 /* ---- who draws ---- */
 

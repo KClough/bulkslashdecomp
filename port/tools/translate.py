@@ -50,7 +50,9 @@ SHINES = {'draw_sparks', 'draw_shots', 'draw_player_shots'}     # explosions, en
 # variables of the stages that src/wide.c and src/motion.c look at
 STAGE_PLACES = ('view_matrix cameras camera view_distance far_fade_distance map_parts building_sizes building_hidden '
                 'talk_scene second_battle stage sky_x sky_y '
-                'ground_matrix slCurRpara slScrMatSet player paused').split()
+                'ground_matrix slCurRpara slScrMatSet player paused '
+                'objects init_objects new_object object_task placed_objects object_placed room strength no_new_objects '
+                'load_map_square map_middle_x map_middle_z').split()
 
 
 # ---------------------------------------------------------------- the preprocessor, as much as match/ needs
@@ -1132,7 +1134,7 @@ class Generator:
         t = head[:1] + ['typedef struct { u32 ' + ', '.join(STAGE_PLACES) + '; } StagePlaces;', 'static const StagePlaces stage_places[7] = {']
         for i in range(1, 8):
             t.append('    { ' + ', '.join(f'0x{self.lookup(f"stage{i}", n):08X}u' for n in STAGE_PLACES) + ' },')
-        write(os.path.join(GEN, 'stages.h'), '\n'.join(t + ['};', f'/* the calls that draw, from 1 on; then the one in wide.c */', f'enum {{ DRAW_SITES = {len(self.sites) + 1} }};']) + '\n')
+        write(os.path.join(GEN, 'stages.h'), '\n'.join(t + ['};', f'/* the calls that draw, from 1 on; then the ones in wide.c and far.c */', f'enum {{ DRAW_SITES = {len(self.sites) + 1} }};']) + '\n')
         print(f'{total} routines in {len(modules.FILES)} programs, {len(errors)} not translated, {len(self.from_disc)} library routines run from the disc, {len(self.missing)} missing')
         for e in errors:
             print(' ', e)

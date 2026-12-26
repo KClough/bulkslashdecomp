@@ -86,6 +86,12 @@ night mode); "Original preset", or `--original`, turns them off again.
   ground and sky a frame late as well. The port has no such delay, so it shows the ground of the newest frame
   (`read_ground()` in `src/motion.c`: exactly the table the game sends a frame later), or else buildings would slide on it.
 - **View distance**: buildings show 2 or 3 times as far away, and the far haze moves back with it.
+- **Object distance** (`src/far.c`): what stands around (turrets, tanks, cars, crates, boxes) shows as far away as that too.
+  The game makes such a thing only when the player is two squares from it, and what an enemy does begins then. That stays:
+  farther away there is only its picture, at the place in the stage's list. Nothing hits it and the radar doesn't show it.
+  How it looks comes from the game: it makes the thing in a copy of its memory, which is put back. What flies or drives off
+  has no such picture, since it would hang there; it appears where it always did. In stages 6 and 7 the game throws dice for
+  the look of cars, crates and barrels, so these can turn or change color when it makes them.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
   second dot).
