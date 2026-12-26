@@ -2,6 +2,7 @@
  * the left stick is always the direction keys too. */
 #include "main.h"
 #include "input.h"
+#include "../gen/addresses.h"
 
 enum { UP = 0x1000, DOWN = 0x2000, LEFT = 0x4000, RIGHT = 0x8000, START = 0x0800, A = 0x0400, B = 0x0100, C = 0x0200,
        X = 0x0040, Y = 0x0020, Z = 0x0010, L = 0x0008, R = 0x0080 };
@@ -12,9 +13,10 @@ enum { STICK = 16000, TRIGGER = 12000, WHEEL_TIME = 80 };
 static const u16 bits[BUTTONS] = { UP, DOWN, LEFT, RIGHT, A, B, C, X, Y, Z, L, R, START };
 const char *const button_names[BUTTONS] = { "Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
 const char *const button_keys[BUTTONS] = { "up", "down", "left", "right", "a", "b", "c", "x", "y", "z", "l", "r", "start" };
-const char *const button_helps[BUTTONS] = { "Forward; plane: down", "Back; plane: up", "Steps aside", "Steps aside",
+const char *const button_helps[BUTTONS] = { "Forward; plane: down", "Back; plane: up", "Steps aside; plane: turns (with mouse steering: slides)",
+    "Steps aside; plane: turns (with mouse steering: slides)",
     "Robot or plane", "Attack; hold: charge", "Jump; plane: speed", "Calls your navigator", "Calls your navigator",
-    "Calls your navigator", "Turns left", "Turns right", "Pause" };
+    "Calls your navigator", "Turns left; plane: slides left", "Turns right; plane: slides right", "Pause" };
 static const int first_bound[BUTTONS][SLOTS] = {
     { SDL_SCANCODE_UP, SDL_SCANCODE_W, PAD + SDL_GAMEPAD_BUTTON_DPAD_UP },
     { SDL_SCANCODE_DOWN, SDL_SCANCODE_S, PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN },
@@ -143,31 +145,51 @@ static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFla
     }
 }
 
+/* Modern controls. In the game's first layout left and right move the plane sideways, and L and R turn it. Here left and
+ * right turn it, and L and R move it; as the robot, left and right step aside and L and R turn. That is so with each of the
+ * game's layouts. With the mouse to turn the plane, the keys for left and right are free to move it, as in a shooter. */
+static u16 modern_buttons(u16 pressed, int move)
+{
+    const u32 step[2] = { A_button_robot_left, A_button_robot_right }, turn[2] = { A_button_robot_turn_left, A_button_robot_turn_right };
+    const u32 fly[2] = { A_button_plane_left, A_button_plane_right }, slide[2] = { A_button_plane_turn_left, A_button_plane_turn_right };
+    const u32 *sides = state == 1 ? step : move ? slide : fly, *shoulders = state == 1 ? turn : move ? fly : slide;
+    u16 all = pressed & (u16)~(LEFT | RIGHT | L | R);
+
+    all |= pressed & LEFT ? r16u(sides[0]) : 0;
+    all |= pressed & RIGHT ? r16u(sides[1]) : 0;
+    all |= pressed & L ? r16u(shoulders[0]) : 0;
+    all |= pressed & R ? r16u(shoulders[1]) : 0;
+    return all;
+}
+
 u16 input_buttons(int playing)
 {
     int count, i, k;
     const bool *keys = SDL_GetKeyboardState(&count);
     const SDL_MouseButtonFlags mouse = SDL_GetMouseFocus() ? SDL_GetMouseState(NULL, NULL) : 0;
-    u16 all = 0;
+    const int modern = settings.control_style && settings.right_stick != 2;     /* the Twin-Stick has its own */
+    u16 all = 0, by_key = 0;
 
     state = playing;
     for (i = 0; i < BUTTONS; i++)
         for (k = 0; k < SLOTS; k++)
             if (pressed(bound[i][k], keys, count, mouse))
-                all |= bits[i];
+                *(bound[i][k] < PAD ? &by_key : &all) |= bits[i];
     if (gamepad) {
         const int x = axis_of(SDL_GAMEPAD_AXIS_LEFTX), y = axis_of(SDL_GAMEPAD_AXIS_LEFTY);
         const int right_x = axis_of(SDL_GAMEPAD_AXIS_RIGHTX), right_y = axis_of(SDL_GAMEPAD_AXIS_RIGHTY);
         all |= x < -STICK ? LEFT : x > STICK ? RIGHT : 0;
         all |= y < -STICK ? UP : y > STICK ? DOWN : 0;
-        if (settings.right_stick == 1)
+        if (settings.right_stick == 1 || (modern && state))
             all |= right_x < -STICK ? L : right_x > STICK ? R : 0;
         else if (settings.right_stick == 2) {   /* as Sega's Twin-Stick has it: layout D of the English version */
             all |= right_x < -STICK ? X : right_x > STICK ? Z : 0;
             all |= right_y < -STICK ? Y : right_y > STICK ? B : 0;
         }
     }
-    return all;
+    if (modern && state)
+        return modern_buttons(all, 0) | modern_buttons(by_key, settings.mouse);
+    return all | by_key;
 }
 
 int input_code(const SDL_Event *e, int *pad)

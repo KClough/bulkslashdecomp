@@ -4,7 +4,7 @@
 #include "input.h"
 
 const Settings as_on_the_saturn = { .sampling = 1, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .far_view = 1, .far_objects = 1, .smooth_mesh = 1,
+const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1,
                           .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -25,6 +25,7 @@ static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
 enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, MAIN, PAGES, NOWHERE };
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
+static const char *const styles[] = { "Original", "Modern" };
 static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
 static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "SETTINGS" };
@@ -74,7 +75,8 @@ static const Line lines[] = {
     { SOUND, "Clear sound", "clear", "Finer than the Saturn's chip", &settings.clear, 0, 1, off_on },
     { SOUND, "Night mode", "night", "Loud things are quieter, quiet things louder", &settings.night, 0, 1, off_on },
     { CONTROLS, "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
-    { CONTROLS, "Right stick", "right_stick", "What it does. Twin-Stick is for controller type D", &settings.right_stick, 0, 2, sticks },
+    { CONTROLS, "Control style", "control_style", "Modern: left and right turn the plane, L and R slide it", &settings.control_style, 0, 1, styles },
+    { CONTROLS, "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
     { CONTROLS, "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
     { CONTROLS, "Invert left Y", "invert_left", "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
     { CONTROLS, "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
@@ -249,6 +251,7 @@ void settings_read(void)
     char path[1024], *text;
 
     settings = as_on_the_saturn;
+    settings.control_style = 1;
     input_defaults();
     path_of(path, sizeof path);
     text = SDL_LoadFile(path, NULL);
@@ -317,6 +320,7 @@ static void preset(const Settings *s)
     settings.night = was.night;
     settings.rumble = was.rumble;
     settings.right_stick = was.right_stick;
+    settings.control_style = was.control_style;
     settings.swap_sticks = was.swap_sticks;
     settings.invert_left = was.invert_left;
     settings.invert_right = was.invert_right;

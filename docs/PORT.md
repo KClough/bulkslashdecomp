@@ -34,17 +34,25 @@ Every line of the settings menu is an option too, only for that time: `--shape 1
 Keys at first: arrows or W A S D, Enter (Start), Z X C (A B C), 1 2 3 (X Y Z), Q E (L R); F11: full screen. Pads work too. All can be
 changed on the settings' page Buttons: each button of the Saturn's pad takes two keys, mouse buttons (with those at its
 sides) or turns of the wheel, and one button, trigger or right stick of a pad. Enter, then press it; Delete empties it.
-The page Controls has the rumble (off at first), and what the right stick does: nothing, L and R, or what it does on
-Sega's Twin-Stick, for the English version's controller type D. "Swap sticks" makes each stick do what the other did, in
-flight only (walk with the left one, fly with the right one) or always; "Invert left Y" and "Invert right Y" turn a stick's
-up and down around, in flight or always. The game's menus, the pause and the talks are never swapped or inverted
-(`play_state`), and the direction buttons and keys stay as they are.
+The page Controls has the rumble (off at first) and the "Control style". In the modern style, which it has at first, the
+left stick, the direction buttons and their keys walk and step aside as the robot, and turn the plane; the right stick,
+L and R turn the robot, and move the plane sideways. In the original style the game's own layouts say what turns: in its
+first one L and R turn the plane, and left and right move it sideways. The modern style is the same with each of the
+layouts; it is made of the game's own buttons (`modern_buttons`).
+
+"Swap sticks" makes each stick do what the other did, in flight only (walk with the left one, fly with the right one) or
+always; "Invert left Y" and "Invert right Y" turn a stick's up and down around, in flight or always. The game's menus,
+the pause and the talks are never swapped or inverted (`play_state`). "Right stick" says what it does in the original
+style: nothing, L and R, or what it does on Sega's Twin-Stick, for the English version's controller type D, which the
+modern style leaves as it is.
 
 "Mouse steering" (`src/mouse.c`, off at first): moving the mouse turns the robot and points the plane's nose. The port
-sets the game's own turning speed, no higher and changing no faster than with its buttons, until the player has turned as far
-as the mouse says. Tapping the buttons instead would make the plane lean to and fro. Keys walk as before. If no mouse button does anything yet, turning it on makes the left one
-B, the right one C, the middle one A, the two at the side L and R, and the wheel X and Z; the page Buttons changes them. The
-pointer is free in the menu and in the pause.
+sets the game's own turning speed, no higher and changing no faster than with its buttons, until the player has turned
+as far as the mouse says. Tapping the buttons instead would make the plane lean to and fro. In the modern style the keys
+for left and right then move the plane sideways, and those for L and R turn it. If no mouse button does anything yet,
+turning it on makes the left one B, the right one C, the middle one A, the two at the side L and R, and the wheel X and
+Z; the page Buttons changes them. The pointer is free in the menu and in the pause.
+
 F1 or the pad's Back button opens the settings: a list of pages (Screen, Picture, Effects, Sound, Volume, Controls, Buttons)
 for keys, pad or mouse. They are kept in `settings.txt` beside the saves. The page Screen has an FPS counter.
 
