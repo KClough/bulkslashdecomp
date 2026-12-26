@@ -226,17 +226,20 @@ static void show_at(float part)
     render_frame(part);
     now = SDL_GetTicksNS();
     tick += refresh;
-    if (tick > now + refresh * 2 || tick + refresh < now)
+    if (tick > now + refresh * 2 || tick + refresh * 4 < now)      /* a little late: it catches up */
         tick = now;
     else if (now + refresh / 4 < tick)
         wait_until(tick);
     else
-        tick = (Uint64)((Sint64)tick + (Sint64)(now - tick) / 8);
+        tick = (Uint64)((Sint64)tick + (Sint64)(now - tick) / 16);
 }
 
-/* Shows a frame for as long as it lasts, moving from the one before to it */
+/* Shows a frame for as long as it lasts, moving from the one before to it. The system and the driver now and then hold
+ * things up for some milliseconds. Pictures that wait for the monitor cover that, so it isn't seen, and the clock must not
+ * jump with it: things would go too far and come back */
 static void show_moving(int blanks)
 {
+    static Sint64 off;                      /* how late it is, as a rule */
     static Uint64 clock;                    /* when the picture is seen; steadier than the time render_frame returns */
     const Uint64 length = (Uint64)blanks * 1001000000ull / 60, refresh = refresh_time(), end = due(blanks), start = end - length;
     const int even = (int)((length + refresh / 2) / refresh);   /* so many pictures for each frame, if that comes out */
@@ -246,10 +249,11 @@ static void show_moving(int blanks)
     if (even && SDL_abs((int)(length - (Uint64)even * refresh)) < (int)(length / 200)) {
         /* The monitor sets the pace then: always as many, unless the time is off by most of a picture */
         const Sint64 late = (Sint64)(now + (Uint64)even * refresh - end);
-        if (late > (Sint64)refresh * 3 / 4 && even > 1)
-            count--;
-        else if (late < -(Sint64)refresh * 3 / 4)
-            count++;
+        off = SDL_abs(late) > (Sint64)refresh * 4 ? late : off + (late - off) / 8;
+        if (off > (Sint64)refresh * 3 / 4 && even > 1)
+            count--, off -= (Sint64)refresh;
+        else if (off < -(Sint64)refresh * 3 / 4)
+            count++, off += (Sint64)refresh;
         for (i = 1; i <= count; i++)
             show_at((float)i / (float)count);
         next_frame = (Uint64)((Sint64)end + SDL_clamp((Sint64)(SDL_GetTicksNS() - end), -(Sint64)refresh, (Sint64)refresh) / 8);
@@ -257,10 +261,10 @@ static void show_moving(int blanks)
     }
     do {
         clock += refresh;
-        if (clock > now + refresh || clock + refresh < now)
+        if (clock > now + refresh * 4 || clock + refresh * 4 < now)
             clock = now;
         else
-            clock = (Uint64)((Sint64)clock + (Sint64)(now - clock) / 8);
+            clock = (Uint64)((Sint64)clock + (Sint64)(now - clock) / 16);
         show_at(clock <= start ? 0 : clock >= end ? 1 : (float)(clock - start) / (float)length);
         now = SDL_GetTicksNS();
     } while (clock + refresh < end);

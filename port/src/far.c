@@ -181,7 +181,7 @@ static void draw_look(const Look *l, int number, int distance)
         slTranslate(r32u(m), r32u(m + 4), r32u(m + 8));
         memcpy(at(m), p->scale, 12);
         slScale(r32u(m), r32u(m + 4), r32u(m + 8));
-        drawn_by(SITE, 0, number * PARTS + i);
+        drawn_by(SITE, 0, number * PARTS + i, 0);
         slPutPolygonS(model);
     }
     guest_sp += 48;

@@ -96,6 +96,9 @@ night mode); "Original preset", or `--original`, turns them off again.
   on its way from the last frame to this one. That costs up to one frame (1/30 s) of delay. With a monitor of 60, 120, 180 or
   240 Hz each frame gets the same number of pictures, and the monitor sets the pace; with others each picture shows the
   moment it is seen at. The sky moves by less than one of the Saturn's dots.
+  A thing whose age started again is another one with the same number, and isn't moved from there to here; nor is smoke that
+  the game puts elsewhere at once. When the system holds a picture up for some milliseconds, the clock doesn't jump with it.
+  The game's own bumps (it pushes the player out of what is touched) are as they were.
 - **The ground and the sky are on time**: what VDP1 draws is seen a frame later on the Saturn, so the game shows VDP2's
   ground and sky a frame late as well. The port has no such delay, so it shows the ground of the newest frame
   (`read_ground()` in `src/motion.c`: exactly the table the game sends a frame later), or else buildings would slide on it.

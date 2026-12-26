@@ -243,7 +243,7 @@ u32 draw_wide_map(void)
                     continue;
                 slTranslate((u32)at_x, (u32)at_y, (u32)at_z);
                 slRotY((u32)(s32)(s16)(kind & 0xFF00));
-                drawn_by(MAP_SITE, 0, number * 64 + k);
+                drawn_by(MAP_SITE, 0, number * 64 + k, 0);
                 slPutPolygonS(model);
                 slLoadMatrix(view);
             }

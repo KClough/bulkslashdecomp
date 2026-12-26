@@ -19,6 +19,7 @@ typedef double Matrix[3][4];
 
 typedef struct {
     u32 site, which;
+    int age;
     u8 kind, model, found;
     Matrix place;                   /* a model's; of a sprite only the column 3 is used: x, y on the screen, depth */
     float distance, middle_x, middle_y;
@@ -40,16 +41,19 @@ static int cut = 1;                 /* the camera is somewhere else at once */
 
 typedef struct {
     u32 site, which;
+    int age;
     u8 kind;
 } Note;
 static Note note, command_notes[MOST_COMMANDS];
 static u32 calls[DRAW_SITES + 2], tree_calls, tree;
+static int tree_age;
 
 /* ---- who draws ---- */
 
-void drawn_by(int site, int kind, int which)
+void drawn_by(int site, int kind, int which, int age)
 {
     note.site = (u32)site;
+    note.age = kind & OF_A_TREE ? tree_age : age;
     note.kind = (u8)kind;
     if (kind & OF_A_TREE)
         note.which = tree << 8 | (tree_calls++ & 255);
@@ -57,20 +61,21 @@ void drawn_by(int site, int kind, int which)
         note.which = which >= 0 ? (u32)which : 0x80000000u | calls[site]++;
 }
 
-void tree_by(int site, int kind, int which)
+void tree_by(int site, int kind, int which, int age)
 {
+    tree_age = age;
     (void)kind;
     tree = (u32)site << 12 | (u32)(which + 1);
     tree_calls = 0;
 }
 
-u32 draw_sprite_by(int site, int kind, int which, u32 routine, u32 place, u32 attributes, u32 angle)
+u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 place, u32 attributes, u32 angle)
 {
     const u32 from = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
     const u32 result = library(routine, 3, place, attributes, angle);
     const u32 to = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
 
-    drawn_by(site, kind, which);
+    drawn_by(site, kind, which, age);
     if (to > from && from < MOST_COMMANDS)
         command_notes[from] = note;
     note.site = 0;
@@ -93,6 +98,7 @@ static Thing *new_thing(const Note *n)
     memset(t, 0, sizeof *t);
     t->site = n->site;
     t->which = n->which;
+    t->age = n->age;
     t->kind = n->kind;
     return t;
 }
@@ -247,7 +253,9 @@ static void find_model(Thing *t, const Matrix camera, const Matrix world, const 
         }
         for (i = 0; i < 3; i++)
             far += (a[i][3] - c[i][3]) * (a[i][3] - c[i][3]);
-        if (far > 250.0 * 250.0)            /* something else has its place now, or it jumped */
+        /* Something else has its number now, or it jumped. Some start their age again as they stand. Flat ones are in dots of
+         * the screen: smoke and lights that the game moves to another place at once */
+        if (far > (t->kind & FLAT ? 40.0 * 40.0 : 250.0 * 250.0) || (t->age < b->age && (t->kind & FLAT || far > 30.0 * 30.0)))
             b = 0;
         else if (turned_far(a, c)) {
             for (i = 0; i < 3; i++)         /* only its place moves */
@@ -415,7 +423,7 @@ void motion_find(void)
         if (b) {
             x = b->place[0][3] - t->place[0][3];
             y = b->place[1][3] - t->place[1][3];
-            if (x * x + y * y > 60.0 * 60.0)
+            if (x * x + y * y > 60.0 * 60.0 || (t->age < b->age && x * x + y * y > 12.0 * 12.0))
                 b = 0;
         }
         if (!b && t->kind & IN_THE_WORLD) {

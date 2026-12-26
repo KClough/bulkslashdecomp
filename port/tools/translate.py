@@ -45,6 +45,9 @@ STRINGS = 0x07D00000                          # the texts in the C go here
 DRAWS = {'slPutPolygon': 0, 'slPutPolygonS': 0, 'slDispPolygon': 8, 'slPutSprite': 1, 'slDispSprite': 8}
 WHICH = {'draw_objects': '{n}', 'draw_shots': '{i}', 'draw_sparks': '{n}', 'draw_player_shots': '{n}', 'draw_weather': '{i}',
          'draw_map': '{part} * 64 + {k}'}
+# where the thing's age is: it starts again when the game gives the number to something else
+AGES = {'draw_objects': ('objects', 'n'), 'draw_shots': ('shots', 'i'), 'draw_sparks': ('sparks', 'n'), 'draw_player_shots': ('player_shots', 'n'),
+        'draw_weather': ('weather', 'i')}
 RADAR = {'draw_player_on_map', 'draw_map_targets'}
 SHINES = {'draw_sparks', 'draw_shots', 'draw_player_shots'}     # explosions, engines, shots
 # variables of the stages that src/wide.c and src/motion.c look at
@@ -1047,7 +1050,11 @@ class Generator:
         kind = DRAWS.get(name, 0) | (2 if r.name in RADAR else 0) | (4 if r.name == 'draw_model_tree' else 0) | \
             (16 if r.name in SHINES else 32 if r.name == 'draw_objects' and name == 'slPutSprite' else 0)
         which = re.sub(r'\{(\w+)\}', lambda m: f'(u32){r.value(A.ID(m[1])).code}', WHICH.get(r.name, '-1'))
-        return f'{site}, {kind}, (int)({which})'
+        age = '0'
+        if r.name in AGES:
+            table, i = AGES[r.name]
+            age = f"(s16)({r.value(A.StructRef(A.ArrayRef(A.ID(table), A.ID(i)), '.', A.ID('age'))).code})"
+        return f'{site}, {kind}, (int)({which}), {age}'
 
     def function_address(self, r, name):
         name = ALIAS.get(name, name)
