@@ -13,7 +13,7 @@ layout(set = 3, binding = 0) uniform Frame {
     vec4 size;                              /* of the picture in VDP2's dots */
     uvec4 options;                          /* y: smooth textures, z: calm ground, w: the stage from 1 on */
     vec4 sides;                             /* dots more at each side, how far the panels are there, 0 to 1; dots more above and below; glow */
-    vec4 turning[12];                       /* two rotation parameter tables, 24 numbers each (motion.c) */
+    vec4 turning[14];                       /* two rotation parameter tables, 28 numbers each (motion.c) */
 };
 
 struct Dot { vec3 color; uint tile; uint number; bool there; bool special; bool rgb; };
@@ -315,10 +315,8 @@ void scroll_screen(uint n, vec2 screen)
     add(l);
 }
 
-float table_fixed(uint a, uint bits) { return float(int(vdp2_32(a) << (32u - bits)) >> int(32u - bits) >> 6) / 1024.0; }
-
 /* A rotation parameter table: where a place on the screen is on the turning screen */
-#define T(i) turning[number * 6u + (i >> 2u)][i & 3u]
+#define T(i) turning[number * 7u + (i >> 2u)][i & 3u]
 vec2 turned(uint number, vec2 p, out bool gone)
 {
     float line = p.y;
@@ -327,7 +325,6 @@ vec2 turned(uint number, vec2 p, out bool gone)
     float a = T(7u), b = T(8u), c = T(9u), d = T(10u), e = T(11u), f = T(12u);
     vec3 eye = vec3(T(13u), T(14u), T(15u)), middle = vec3(T(16u), T(17u), T(18u));
     float move_x = T(19u), move_y = T(20u), kx = T(21u), ky = T(22u);
-    uint t = ((((reg(0xBCu) & 7u) << 16 | reg(0xBEu)) << 1) & ~255u) + number * 128u;
     float xs = a * (x_start + dx_line * line - eye.x) + b * (y_start + dy_line * line - eye.y) + c * (z_start - eye.z);
     float ys = d * (x_start + dx_line * line - eye.x) + e * (y_start + dy_line * line - eye.y) + f * (z_start - eye.z);
     float step_x = a * dx + b * dy, step_y = d * dx + e * dy;
@@ -337,11 +334,9 @@ vec2 turned(uint number, vec2 p, out bool gone)
 
     gone = false;
     if ((coefficients & 1u) != 0u) {
-        float start = float(vdp2_32(t + 84u) >> 6) / 1024.0;
-        float each_line = table_fixed(t + 88u, 26u), each_dot = table_fixed(t + 92u, 26u);
         bool words = (coefficients & 2u) != 0u, in_colors = (reg(0x0Eu) & 0x8000u) != 0u;
         uint base = (reg(0xB6u) >> (number * 8u) & 7u) * (words ? 0x20000u : 0x40000u);
-        float place = start + each_line * line + each_dot * p.x;
+        float place = T(23u) + T(24u) * line + T(25u) * p.x;
         uint low = uint(floor(place));
         float k[2];
         bool off[2];

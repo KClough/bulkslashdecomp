@@ -13,6 +13,7 @@ typedef struct {
     int smooth_motion;              /* as many pictures as the monitor shows */
     int far_view;                   /* 0 to 2: so many times farther */
     int full_screen;
+    int show_fps;                   /* pictures shown in a second, in a corner */
     int smooth_textures;
     int smooth_mesh;                /* half transparent where VDP1 draws every second dot */
     int tv_colors;                  /* darker in the middle, as a TV of that time */
@@ -47,9 +48,17 @@ void settings_set(const char *text);  /* lines of NAME VALUE */
 int menu_event(const SDL_Event *e); /* 1: it was for the menu */
 int menu_shown(void);
 void menu_open(void);
+void menu_place(float x, float y, float size);      /* where its picture is in the window, and how large a dot of it */
 SDL_Surface *menu_picture(void);    /* 320 by 240 */
+SDL_Surface *menu_fps(int count);  /* the same, clear but for the number */
+SDL_Surface *menu_loading(float done);      /* the same; done: 0 to 1 */
+
+/* main.c */
+void events(void);
+void log_line(const char *format, ...);     /* to log.txt beside the settings */
 
 /* render.c */
+int render_start(void);             /* the graphics card; 0: there is none with Vulkan */
 int render_init(SDL_Window *window, int width, int height);      /* the size without a window */
 void render_frame(float part);      /* part: how far from the frame before to this one, 0 to 1 */
 void render_new(void);              /* the game made its next frame */

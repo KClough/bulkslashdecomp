@@ -23,10 +23,13 @@ static const char *const calm[] = { "Saturn", "Calm" };
 static const char *const many[] = { "Two", "All" };
 static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
-enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, PAGES, NOWHERE };
+enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, MAIN, PAGES, NOWHERE };
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
-static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS" };
+static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "SETTINGS" };
+static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons" };
+static const char *const link_helps[] = { "Shape, resolution, full screen", "Colors, textures, scan lines", "Light, water, floors, blur",
+    "Speakers, echo, bass", "Music, effects, voices", "Rumble and the right stick", "Keys, mouse and pad" };
 typedef struct {
     int page;
     const char *name, *key, *help;
@@ -41,6 +44,7 @@ static const Line lines[] = {
     { SCREEN, "Smooth motion", "smooth_motion", "As many pictures as your monitor", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
     { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
+    { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
     { PICTURE, "TV colors", "tv_colors", "Deeper, as on a TV of 1997", &settings.tv_colors, 0, 1, off_on },
@@ -72,30 +76,34 @@ static const Line lines[] = {
     { NOWHERE, "", "window_width", "", &settings.window_width, 0, 16384, NULL },
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
-enum { LINES = SDL_arraysize(lines), SATURN = 0, MODERN, BACK, LAST };
-static int shown, page, line;       /* line 0: the page; then its lines; then the last three */
+enum { LINES = SDL_arraysize(lines), LINKS = MAIN };
+enum { SATURN = LINKS, MODERN, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
+/* The first list leads to a page for each subject, which ends with the way back */
+static int shown, page = MAIN, line;
 static int slot, asking;            /* on the page of the buttons: which of a button's places; what is pressed next goes there */
 static SDL_Surface *picture;
 static SDL_Renderer *pen;
 
-static int lines_here(void)
+static int rows(void)
 {
-    int i, n = 0;
+    int i, n = 1;                           /* the way back */
 
+    if (page == MAIN)
+        return MAIN_ROWS;
     if (page == ON_PAD)
-        return BUTTONS + 1;             /* and all as at first */
+        return BUTTONS + 2;                 /* and the first ones again */
     for (i = 0; i < LINES; i++)
         n += lines[i].page == page;
     return n;
 }
 
-/* The line of the page that is chosen, or 0 */
-static const Line *chosen(void)
+/* The setting in a row of the page, or NULL */
+static const Line *setting(int row)
 {
     int i, n = 0;
 
     for (i = 0; i < LINES; i++)
-        if (lines[i].page == page && ++n == line)
+        if (lines[i].page == page && n++ == row)
             return &lines[i];
     return NULL;
 }
@@ -276,6 +284,7 @@ int menu_shown(void) { return shown; }
 void menu_open(void)
 {
     shown = 1;
+    page = MAIN;
     line = asking = 0;
 }
 
@@ -298,17 +307,16 @@ static void preset(const Settings *s)
     settings.rumble = was.rumble;
     settings.right_stick = was.right_stick;
     settings.full_screen = was.full_screen;
+    settings.show_fps = was.show_fps;
     settings.window_width = was.window_width;
     settings.window_height = was.window_height;
 }
 
 static void change(int by)
 {
-    const Line *l = chosen();
+    const Line *l = setting(line);
 
-    if (!line)
-        page = (page + by + PAGES) % PAGES;
-    else if (page == ON_PAD)
+    if (page == ON_PAD)
         slot = (slot + by + SLOTS) % SLOTS;
     else if (l) {
         const int count = l->high - l->low + 1;
@@ -316,20 +324,67 @@ static void change(int by)
     }
 }
 
+static void back(void)
+{
+    if (page == MAIN) {
+        close();
+        return;
+    }
+    line = page;                            /* on the link that led here */
+    page = MAIN;
+}
+
 static void press(void)
 {
-    const int last = line - lines_here() - 1;
-
-    if (page == ON_PAD && line == BUTTONS + 1)
+    if (page == MAIN && line < LINKS) {
+        page = line;
+        line = slot = 0;
+    } else if (page == MAIN && line != LEAVE)
+        preset(line == SATURN ? &as_on_the_saturn : &modern);
+    else if (line == rows() - 1)
+        back();
+    else if (page == ON_PAD && line == BUTTONS)
         input_defaults();
-    else if (page == ON_PAD && line)
+    else if (page == ON_PAD)
         asking = 1;
-    else if (last < 0)
-        change(1);
-    else if (last == BACK)
-        close();
     else
-        preset(last == SATURN ? &as_on_the_saturn : &modern);
+        change(1);
+}
+
+/* ---- where all is ---- */
+
+static float place_x, place_y, place_size = 1;      /* of the menu's 320 by 240 in the window */
+
+void menu_place(float x, float y, float size)
+{
+    place_x = x;
+    place_y = y;
+    place_size = size;
+}
+
+enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 34, CELL = 72 };
+static float step_of(void) { return page == ON_PAD ? 10 : 14; }
+static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
+static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
+static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }
+static float cell_x(int k) { return (float)(96 + CELL * k - 4 * (k > 0)); }
+
+/* The mouse: the line under it is chosen, and pressed. 1: there is one */
+static int point(float x, float y)
+{
+    int row, k;
+
+    x = (x - place_x) / place_size;
+    y = (y - place_y) / place_size;
+    row = (int)SDL_floorf((y - row_y(0) + (step_of() - 8) / 2) / step_of());
+    if (x < LEFT || x >= RIGHT || row < 0 || row >= rows())
+        return 0;
+    line = row;
+    if (page == ON_PAD && row < BUTTONS)
+        for (k = 0; k < SLOTS; k++)
+            if (x >= cell_x(k) - 2)
+                slot = k;
+    return 1;
 }
 
 /* The key, mouse button or button of the pad that was asked for. Those of the menu itself stay what they are, and so do
@@ -351,19 +406,18 @@ static int answer(const SDL_Event *e)
         asking = 0;
         return 1;
     }
-    input_bind(line - 1, slot, code);
+    input_bind(line, slot, code);
     asking = 0;
     return 1;
 }
 
 int menu_event(const SDL_Event *e)
 {
-    const int count = 1 + lines_here() + (page == ON_PAD ? 0 : LAST);
+    const int count = rows();
     int up = 0, down = 0, left = 0, right = 0, yes = 0, no = 0, open = 0, clear = 0;
 
     if (shown && asking)
         return answer(e);
-
     if (e->type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode k = e->key.scancode;
         open = k == SDL_SCANCODE_F1 && !e->key.repeat;
@@ -372,8 +426,10 @@ int menu_event(const SDL_Event *e)
         left = k == SDL_SCANCODE_LEFT;
         right = k == SDL_SCANCODE_RIGHT;
         yes = (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_Z || k == SDL_SCANCODE_SPACE) && !e->key.repeat;
-        no = k == SDL_SCANCODE_ESCAPE;
-        clear = k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE;
+        clear = k == SDL_SCANCODE_DELETE || (k == SDL_SCANCODE_BACKSPACE && page == ON_PAD);
+        no = k == SDL_SCANCODE_ESCAPE || (k == SDL_SCANCODE_BACKSPACE && !clear);
+        if (shown && (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && e->key.mod & SDL_KMOD_ALT)))
+            return 0;                               /* full screen */
     } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         const int b = e->gbutton.button;
         open = b == SDL_GAMEPAD_BUTTON_BACK;
@@ -384,6 +440,21 @@ int menu_event(const SDL_Event *e)
         yes = b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_START;
         no = b == SDL_GAMEPAD_BUTTON_EAST;
         clear = b == SDL_GAMEPAD_BUTTON_WEST;
+    } else if (shown && (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+        SDL_Window *w = SDL_GetWindowFromID(e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.windowID : e->button.windowID);
+        const float dots = w ? SDL_GetWindowPixelDensity(w) : 1;
+        const float x = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x) * dots;
+        const float y = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y) * dots;
+        const int on = point(x, y);
+        if (e->type == SDL_EVENT_MOUSE_MOTION)
+            return 1;
+        no = e->button.button == SDL_BUTTON_RIGHT;
+        if (on && e->button.button == SDL_BUTTON_LEFT) {
+            if (setting(line) && (x - place_x) / place_size < 236 && (x - place_x) / place_size > 180)
+                left = 1;                           /* the side of the < */
+            else
+                yes = 1;
+        }
     } else
         return 0;
     if (!shown) {
@@ -391,16 +462,20 @@ int menu_event(const SDL_Event *e)
             menu_open();
         return open;
     }
-    if (open || no)
+    if (open)
         close();
+    else if (no)
+        back();
     else if (up || down)
         line = (line + (up ? count - 1 : 1)) % count;
+    else if (right && page == MAIN && line < LINKS)
+        press();
     else if (left || right)
         change(left ? -1 : 1);
     else if (yes)
         press();
-    else if (clear && page == ON_PAD && line && line <= BUTTONS)
-        input_bind(line - 1, slot, 0);
+    else if (clear && page == ON_PAD && line < BUTTONS)
+        input_bind(line, slot, 0);
     return 1;
 }
 
@@ -415,74 +490,139 @@ static void write(float x, float y, int bright, const char *text)
     SDL_RenderDebugText(pen, x, y, text);
 }
 
-/* The page of the buttons fills the menu: it has no room for the last three lines */
-static void write_buttons(void)
+static void fill(float x, float y, float w, float h, int r, int g, int b, int a)
 {
-    static const char *const heads[SLOTS] = { "Key", "/ mouse", "Pad" };
-    const int here = line - 1;
-    int i, k;
+    const SDL_FRect box = { x, y, w, h };
 
-    for (k = 0; k < SLOTS; k++)
-        write((float)(100 + 68 * k), 60, 0, heads[k]);
-    for (i = 0; i < BUTTONS; i++) {
-        const float y = (float)(70 + 9 * i);
-        write(40, y, i == here, button_names[i]);
-        for (k = 0; k < SLOTS; k++) {
-            const int at = i == here && k == slot;
-            write((float)(100 + 68 * k), y, at, at && asking ? "press..." : input_name(bound[i][k]));
+    SDL_SetRenderDrawColor(pen, (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a);
+    SDL_RenderFillRect(pen, &box);
+}
+
+static float width_of(const char *text) { return (float)SDL_strlen(text) * 8; }
+
+static void need_pen(void)
+{
+    if (pen)
+        return;
+    picture = SDL_CreateSurface(WIDTH, HEIGHT, SDL_PIXELFORMAT_RGBA32);
+    pen = picture ? SDL_CreateSoftwareRenderer(picture) : NULL;
+    if (!pen)
+        fail("No menu: %s", SDL_GetError());
+}
+
+SDL_Surface *menu_fps(int count)
+{
+    char text[16];
+
+    need_pen();
+    SDL_snprintf(text, sizeof text, "%d FPS", count);
+    SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(pen, 0, 0, 0, 0);
+    SDL_RenderClear(pen);
+    fill(WIDTH - 8 - width_of(text), 2, width_of(text) + 6, 12, 0, 0, 0, 150);
+    write(WIDTH - 5 - width_of(text), 4, 1, text);
+    SDL_RenderPresent(pen);
+    return picture;
+}
+
+SDL_Surface *menu_loading(float done)
+{
+    const SDL_FRect frame = { 70, 124, 180, 10 }, bar = { 72, 126, 176 * SDL_clamp(done, 0.0f, 1.0f), 6 };
+
+    need_pen();
+    SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(pen, 8, 16, 48, 255);
+    SDL_RenderClear(pen);
+    write(120, 84, 1, "BULK SLASH");
+    write(80, 106, 0, "Preparing graphics...");
+    SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
+    SDL_RenderRect(pen, &frame);
+    SDL_SetRenderDrawColor(pen, 255, 220, 60, 255);
+    SDL_RenderFillRect(pen, &bar);
+    write(48, 146, 0, "The first start takes longer");
+    SDL_RenderPresent(pen);
+    return picture;
+}
+
+static void draw_row(int row)
+{
+    const Line *l = setting(row);
+    const int here = row == line;
+    const float y = row_y(row);
+    char text[32];
+    int k;
+
+    if (page == MAIN) {
+        write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Everything as on the Saturn" : row == MODERN ?
+              "Everything modern" : "Back to the game");
+        if (row < LINKS)
+            write(RIGHT - 24, y, here, ">");
+    } else if (row == rows() - 1)
+        write(36, y, here, "Back");
+    else if (page == ON_PAD && row == BUTTONS)
+        write(36, y, here, "Default");
+    else if (page == ON_PAD) {
+        write(36, y, here, button_names[row]);
+        for (k = 0; k < SLOTS; k++)
+            write(cell_x(k), y, here && k == slot, here && k == slot && asking ? "press..." : input_name(bound[row][k]));
+    } else {
+        SDL_snprintf(text, sizeof text, "%d", *l->value);
+        if (l->words)
+            SDL_strlcpy(text, l->words[*l->value - l->low], sizeof text);
+        write(36, y, here, l->name);
+        write(RIGHT - 24 - width_of(text), y, here, text);
+        if (here) {
+            write(RIGHT - 36 - width_of(text), y, 1, "<");
+            write(RIGHT - 20, y, 1, ">");
         }
     }
-    write(40, 70 + 9 * BUTTONS, here == BUTTONS, "All as at first");
-    write(30, (float)(line ? 70 + 9 * here : 48), 1, ">");
-    write(36, 203, 0, !line ? "Left and right: another page" : here == BUTTONS ? "Enter: these buttons again"
-        : asking ? slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape" : button_helps[here]);
 }
 
 SDL_Surface *menu_picture(void)
 {
-    static const char *const last[] = { "Everything as on the Saturn", "Everything modern", "Back to the game" };
-    const SDL_FRect box = { 20, 24, WIDTH - 40, HEIGHT - 48 };
-    const Line *here = chosen();
-    char text[32];
-    int i, n = 0;
+    static const char *const heads[SLOTS] = { "Key", "/ mouse", "Pad" };
+    const float top = top_of(), high = height_of();
+    const SDL_FRect box = { LEFT, top, RIGHT - LEFT, high };
+    const char *help;
+    int i;
 
-    if (!pen) {
-        picture = SDL_CreateSurface(WIDTH, HEIGHT, SDL_PIXELFORMAT_RGBA32);
-        pen = picture ? SDL_CreateSoftwareRenderer(picture) : NULL;
-        if (!pen)
-            fail("No menu: %s", SDL_GetError());
-    }
+    need_pen();
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(pen, 0, 0, 0, 0);
+    SDL_SetRenderDrawColor(pen, 0, 0, 0, 96);               /* the game is darker behind it */
     SDL_RenderClear(pen);
-    SDL_SetRenderDrawColor(pen, 8, 16, 48, 224);
-    SDL_RenderFillRect(pen, &box);
+    fill(LEFT, top, RIGHT - LEFT, high, 8, 16, 48, 236);
+    fill(LEFT, top, RIGHT - LEFT, TITLE - 2, 24, 48, 112, 245);
+    fill(LEFT, top + TITLE - 2, RIGHT - LEFT, 1, 255, 220, 60, 255);
     SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
     SDL_RenderRect(pen, &box);
-    write(36, 32, 0, "BULK SLASH  SETTINGS");
-    SDL_snprintf(text, sizeof text, "< %s >", pages[page]);
-    write(40, 48, line == 0, text);
-    SDL_snprintf(text, sizeof text, "%d of %d", page + 1, PAGES);
-    write(216, 48, 0, text);
-    if (page == ON_PAD) {
-        write_buttons();
-        SDL_RenderPresent(pen);
-        return picture;
-    }
-    for (i = 0; i < LINES; i++) {
-        const Line *l = &lines[i];
-        const float y = (float)(62 + n * 11);
-        if (l->page != page)
-            continue;
-        n++;
-        write(40, y, n == line, l->name);
-        SDL_snprintf(text, sizeof text, "%d", *l->value);
-        write(200, y, n == line, l->words ? l->words[*l->value - l->low] : text);
-    }
-    for (i = 0; i < LAST; i++)
-        write(40, (float)(160 + i * 11), n + 1 + i == line, last[i]);
-    write(30, (float)(line == 0 ? 48 : line > n ? 160 + (line - n - 1) * 11 : 51 + line * 11), 1, ">");
-    write(36, 200, 0, here ? here->help : line == 0 ? "Left and right: another page" : "");
+    write(32, top + 6, 0, "BULK SLASH");
+    write(RIGHT - 12 - width_of(pages[page]), top + 6, 0, pages[page]);
+    for (i = 0; page == ON_PAD && i < SLOTS; i++)
+        write(cell_x(i), top + TITLE + 3, 0, heads[i]);
+    if (page == MAIN)
+        fill(LEFT + 8, row_y(SATURN) - 4, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+    if (page != ON_PAD)
+        fill(LEFT + 8, row_y(rows() - 1) - 4, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+    fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, RIGHT - LEFT - 6, step_of(), 40, 72, 150, 255);
+    fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, 3, step_of(), 255, 220, 60, 255);
+    for (i = 0; i < rows(); i++)
+        draw_row(i);
+
+    if (asking)
+        help = slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape";
+    else if (page == MAIN)
+        help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound of 1997" : line == MODERN ?
+            "The best picture and sound" : "";
+    else if (line == rows() - 1)
+        help = "";
+    else if (page == ON_PAD)
+        help = line < BUTTONS ? button_helps[line] : "All buttons as they were at first";
+    else
+        help = setting(line)->help;
+    fill(LEFT + 8, top + high - 30, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+    write(32, top + high - 25, 0, help);
+    write(32, top + high - 13, 0, page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ? "Enter: set  Del: none  Esc: back"
+        : "< >: change      Esc: back");
     SDL_RenderPresent(pen);
     return picture;
 }

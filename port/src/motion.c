@@ -6,6 +6,7 @@
  * What wasn't there is moved as the camera moved. render.c then draws everything part of the way from there to here. */
 #include <math.h>
 #include <stdlib.h>
+#include "main.h"
 #include "port.h"
 #include "../gen/addresses.h"
 #include "../gen/stages.h"
@@ -30,6 +31,7 @@ typedef struct {
     Matrix view;
     int in_stage, turning_ok;
     Turning turning[2];
+    float sky[2];
 } Frame;
 static Frame frames[2], *now = &frames[0], *before = &frames[1];
 static int *table;                  /* of `before`: by site and which */
@@ -278,14 +280,102 @@ static void read_view(void)
                 now->view[i][j] = r32s(stage_place(VIEW_MATRIX) + (u32)(j * 12 + i * 4)) / 65536.0;
 }
 
+static float number(u32 a, int bits) { return (float)((s32)(r32u(a) << (32 - bits)) >> (32 - bits) >> 6) / 1024.0f; }
+static float whole(u32 a) { return (float)((s32)((u32)r16u(a) << 18) >> 18); }
+
+static void read_turning(Turning *t, u32 a)
+{
+    static const u8 bits[] = { 29, 29, 29, 19, 19, 19, 19, 20, 20, 20, 20, 20, 20 };
+    static const u8 places[] = { 52, 54, 56, 60, 62, 64 };
+    int i;
+
+    for (i = 0; i < 13; i++)
+        t->at[i] = number(a + (u32)i * 4, bits[i]);
+    for (i = 0; i < 6; i++)
+        t->at[13 + i] = whole(a + places[i]);
+    t->at[19] = number(a + 68, 30);
+    t->at[20] = number(a + 72, 30);
+    t->at[21] = number(a + 76, 24);
+    t->at[22] = number(a + 80, 24);
+    t->at[23] = (float)(r32u(a + 84) >> 6) / 1024.0f;          /* the table of distances: where the first line's is, */
+    t->at[24] = number(a + 88, 26);                             /* and how far on the next line's and dot's */
+    t->at[25] = number(a + 92, 26);
+    t->at[26] = t->at[27] = 0;
+}
+
+/* The table in video memory */
+static u32 tables(void) { return 0x05E00000u + ((((r16u(0x05F800BCu) & 7u) << 16 | r16u(0x05F800BEu)) << 1) & 0x7FF00u); }
+
+/* The game moves the sky by whole dots of a screen of 320, and shows it where it was a frame ago. Where the camera really
+ * looks is known: the sky stays with the horizon then */
+static void read_sky(void)
+{
+    static float higher;                    /* the stage's own place for it above the horizon */
+    const double flat = hypot(now->view[2][0], now->view[2][2]);
+    float y;
+
+    if (!now->in_stage)
+        return;
+    now->sky[0] = (float)r32s(stage_place(SKY_X)) / 65536;
+    y = (float)r32s(stage_place(SKY_Y)) / 65536;
+    if (settings.smooth_motion && stage_number != 3 && flat > 0.2) {
+        const float look = (float)(screen_width / 2 * 1.7320508 * now->view[2][1] / flat), off = y + look - higher;
+        if (fabsf(off) > 4)
+            higher = y + look;
+        else
+            higher += off / 16;
+        y = higher - look;
+    }
+    now->sky[1] = y;
+    if (!settings.smooth_motion) {
+        now->sky[0] = SDL_floorf(now->sky[0]);
+        now->sky[1] = SDL_floorf(y);
+    }
+}
+
+static int sky_shown(Turning *t, float part)
+{
+    int i;
+
+    if (t->at[7] != 1 || t->at[8] != 0 || t->at[10] != 0 || t->at[11] != 1 || t->at[19] != -t->at[13] || t->at[20] != -t->at[14])
+        return 0;
+    for (i = 0; i < 2; i++) {
+        float move = cut ? 0 : now->sky[i] - before->sky[i];
+        move -= 2048 * roundf(move / 2048);             /* it goes around after so many dots */
+        t->at[13 + i] = t->at[16 + i] = 0;
+        t->at[19 + i] = move * (1 - part) - now->sky[i];
+    }
+    return 1;
+}
+
+/* On the Saturn, what VDP1 draws is seen a frame later. So the game shows the ground and the sky a frame late as well.
+ * Here nothing is late: this is the ground's table that the game would use in the next frame. Its memory stays as it is */
+static void read_ground(Turning *t)
+{
+    enum { FROM = 0x06000000, SIZE = 0x100000 };
+    static u8 kept[SIZE];
+
+    memcpy(kept, at(FROM), SIZE);
+    library(stage_place(SET_SCREEN), 1, 0);
+    slLoadMatrix(stage_place(GROUND_MATRIX));
+    library(stage_place(SET_SCREEN_MATRIX), 0);
+    read_turning(t, A_RotScrParA);
+    memcpy(at(FROM), kept, SIZE);
+}
+
 void motion_find(void)
 {
     Matrix world, world_before, camera;
     double angle, far = 0;
     int i, j;
 
-    turning_screens(now->turning, 1);
     read_view();
+    for (i = 0; i < 2; i++)
+        read_turning(&now->turning[i], tables() + (u32)i * 128);
+    if (now->in_stage) {
+        read_ground(&now->turning[0]);
+        read_sky();
+    }
     cut = now->in_stage != before->in_stage || !inverse(now->view, world) || !inverse(before->view, world_before);
     if (!cut) {
         times(before->view, world, camera);
@@ -362,40 +452,25 @@ void motion_next(void)
 
 /* ---- the ground and the sky: VDP2's turning screens ---- */
 
-static float number(u32 a, int bits) { return (float)((s32)(r32u(a) << (32 - bits)) >> (32 - bits) >> 6) / 1024.0f; }
-static float whole(u32 a) { return (float)((s32)((u32)r16u(a) << 18) >> 18); }
-
-static void read_turning(Turning *t, u32 a)
-{
-    static const u8 bits[] = { 29, 29, 29, 19, 19, 19, 19, 20, 20, 20, 20, 20, 20 };
-    static const u8 places[] = { 52, 54, 56, 60, 62, 64 };
-    int i;
-
-    for (i = 0; i < 13; i++)
-        t->at[i] = number(a + (u32)i * 4, bits[i]);
-    for (i = 0; i < 6; i++)
-        t->at[13 + i] = whole(a + places[i]);
-    t->at[19] = number(a + 68, 30);
-    t->at[20] = number(a + 72, 30);
-    t->at[21] = number(a + 76, 24);
-    t->at[22] = number(a + 80, 24);
-    t->at[23] = 0;
-}
-
 void turning_screens(Turning two[2], float part)
 {
-    const u32 a = 0x05E00000u + ((((r16u(0x05F800BCu) & 7u) << 16 | r16u(0x05F800BEu)) << 1) & 0x7FF00u);
-    int i, n;
+    int i, n = 2;
 
-    for (n = 0; n < 2; n++)
-        read_turning(&two[n], a + (u32)n * 128);
+    if (!now->in_stage) {
+        read_turning(&two[0], tables());
+        read_turning(&two[1], tables() + 128);
+    } else {
+        two[0] = now->turning[0];
+        two[1] = now->turning[1];
+        n = sky_shown(&two[1], part) ? 1 : 2;
+    }
     if (part >= 1 || cut)
         return;
-    for (n = 0; n < 2; n++) {
+    while (n--) {
         Turning *t = &two[n];
         const Turning *b = &before->turning[n];
-        float move[24];
-        for (i = 0; i < 24; i++) {
+        float move[NUMBERS];
+        for (i = 0; i < NUMBERS; i++) {
             move[i] = t->at[i] - b->at[i];
             if (i == 19 || i == 20)                 /* the sky goes around after 2048 dots */
                 move[i] -= 2048 * roundf(move[i] / 2048);
@@ -403,9 +478,9 @@ void turning_screens(Turning two[2], float part)
         for (i = 7; i < 13; i++)
             if (fabsf(move[i]) > 0.35f)
                 break;
-        if (i < 13)                                 /* turned in another way */
+        if (i < 13 || fabsf(move[23]) > 1024)       /* turned in another way, or to another table */
             continue;
-        for (i = 0; i < 24; i++)
+        for (i = 0; i < NUMBERS; i++)
             t->at[i] -= move[i] * (1 - part);
     }
 }
@@ -452,15 +527,14 @@ float distance_of(float x, float y, float z)
     return (float)sqrt(far);
 }
 
-/* The camera as it is shown: part of the way from the frame before to the newest one. motion_next() was already called:
- * the newest is `before`, and `now` still has the one before that. */
+/* The camera as it is shown: part of the way from the frame before to the newest one */
 static void view_shown(Matrix to, float part)
 {
     int i, j;
 
     for (i = 0; i < 3; i++)
         for (j = 0; j < 4; j++)
-            to[i][j] = cut ? before->view[i][j] : now->view[i][j] + (before->view[i][j] - now->view[i][j]) * part;
+            to[i][j] = cut ? now->view[i][j] : before->view[i][j] + (now->view[i][j] - before->view[i][j]) * part;
 }
 
 /* From the world to the camera's space, and from there to that of the frame before; 0: nothing to go by */
@@ -469,13 +543,13 @@ int camera_seen(float to[3][4], float was[3][4], float part)
     Matrix view, world, back;
     int i, j;
 
-    if (!before->in_stage || !inverse(before->view, world))
+    if (!now->in_stage || !inverse(now->view, world))
         return 0;
     view_shown(view, part);
     if (cut)
         nothing(back);
     else
-        times(now->view, world, back);
+        times(before->view, world, back);
     for (i = 0; i < 3; i++)
         for (j = 0; j < 4; j++) {
             to[i][j] = (float)view[i][j];
@@ -491,7 +565,7 @@ int ground_seen(float plane[4], float part)
     Matrix view;
     int i;
 
-    if (stage_number < 0 || !has[stage_number] || !before->in_stage)
+    if (stage_number < 0 || !has[stage_number] || !now->in_stage)
         return 0;
     view_shown(view, part);
     plane[3] = 0;

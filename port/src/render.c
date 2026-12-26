@@ -35,6 +35,7 @@ static SDL_GPUSampler *sampler, *between;           /* the nearest dot, or betwe
 static int width, height;               /* of the picture as it is drawn */
 static int output_width, output_height;
 static int alone_width, alone_height;   /* without a window */
+static SDL_Rect place;                  /* of the picture in the window */
 static int fresh;                       /* the game made something new since the last picture */
 static double stage_time;               /* in the game's frames */
 static float part;                      /* the way from the frame before to this one, 0 to 1 */
@@ -46,7 +47,7 @@ static int batch_count, batch_room;
 static const SDL_GPUTextureFormat formats[4] = { SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
     SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
     SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT };
-static const SDL_GPUTextureFormat output_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+#define output_format SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
 #define GLOW SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
 
 static void *check(void *made, const char *what)
@@ -83,7 +84,8 @@ static SDL_GPUBuffer *buffer(Uint32 size, SDL_GPUBufferUsageFlags usage)
     return check(SDL_CreateGPUBuffer(gpu, &info), "Not enough video memory");
 }
 
-static void make_quad_pipelines(void)
+/* For 2 to 4 of the targets; a shadow makes what is there darker */
+static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count)
 {
     static const SDL_GPUVertexAttribute attributes[] = {
         { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
@@ -97,6 +99,7 @@ static void make_quad_pipelines(void)
     SDL_GPUGraphicsPipelineCreateInfo info;
     SDL_GPUColorTargetDescription to[4];
     SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = SHADER(quad_frag, 1, 0, 3, 1);
+    SDL_GPUGraphicsPipeline *made;
     int i;
 
     SDL_zero(info);
@@ -119,23 +122,18 @@ static void make_quad_pipelines(void)
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.enable_depth_clip = true;
     info.target_info.color_target_descriptions = to;
-    for (i = 0; i < 3; i++) {
-        info.target_info.num_color_targets = 2 + (Uint32)i;
-        quad_pipeline[i] = check(SDL_CreateGPUGraphicsPipeline(gpu, &info), "The graphics card can't draw this");
+    info.target_info.num_color_targets = (Uint32)count;
+    if (shadow) {
+        to[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        to[0].blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        to[0].blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        for (i = 1; i < 4; i++)
+            to[i].blend_state.enable_color_write_mask = true;   /* and nothing is written */
     }
-
-    /* a shadow: what is there gets darker */
-    to[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-    to[0].blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-    to[0].blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    for (i = 1; i < 4; i++)
-        to[i].blend_state.enable_color_write_mask = true;       /* and nothing is written */
-    for (i = 0; i < 3; i++) {
-        info.target_info.num_color_targets = 2 + (Uint32)i;
-        shadow_pipeline[i] = check(SDL_CreateGPUGraphicsPipeline(gpu, &info), "The graphics card can't draw this");
-    }
+    made = check(SDL_CreateGPUGraphicsPipeline(gpu, &info), "The graphics card can't draw this");
     SDL_ReleaseGPUShader(gpu, v);
     SDL_ReleaseGPUShader(gpu, f);
+    return made;
 }
 
 static SDL_GPUGraphicsPipeline *screen_wide(SDL_GPUShader *f, SDL_GPUTextureFormat format, int over, int count)
@@ -167,30 +165,191 @@ static SDL_GPUGraphicsPipeline *screen_wide(SDL_GPUShader *f, SDL_GPUTextureForm
     return made;
 }
 
+/* ---- getting ready ---- */
+
+static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s);
+
+static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, SDL_GPUTexture *what, SDL_Rect r)
+{
+    SDL_GPUColorTargetInfo to;
+    SDL_GPUTextureSamplerBinding from = { what, sampler };
+    SDL_GPUViewport v = { (float)r.x, (float)r.y, (float)r.w, (float)r.h, 0, 1 };
+    SDL_GPURenderPass *pass;
+
+    SDL_zero(to);
+    to.texture = screen;
+    to.load_op = SDL_GPU_LOADOP_CLEAR;
+    to.store_op = SDL_GPU_STOREOP_STORE;
+    pass = SDL_BeginGPURenderPass(commands, &to, 1, NULL);
+    SDL_BindGPUGraphicsPipeline(pass, copy_pipeline);
+    SDL_SetGPUViewport(pass, &v);
+    SDL_BindGPUFragmentSamplers(pass, 0, &from, 1);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+}
+
+/* The graphics driver translates each shader for its card. That takes seconds the first time, so it is done beside the
+ * window, several at once, while the window says so. */
+typedef struct {
+    SDL_GPUGraphicsPipeline **to;
+    const Uint32 *code;                 /* NULL: the quads */
+    size_t size;
+    int samplers, buffers, uniforms, count, shadow;         /* count: targets */
+    SDL_GPUTextureFormat format;
+} Job;
+#define SCREEN(to, name, samplers, buffers, uniforms, format, count) \
+    { &to, name, sizeof name, samplers, buffers, uniforms, count, 0, format }
+static const Job jobs[] = {             /* those that take longest first */
+    SCREEN(screen_pipeline[0], vdp2_frag, 2, 3, 1, output_format, 1),
+    SCREEN(screen_pipeline[1], vdp2_frag, 2, 3, 1, output_format, 3),
+    { &quad_pipeline[0], NULL, 0, 0, 3, 1, 2, 0, 0 }, { &quad_pipeline[1], NULL, 0, 0, 3, 1, 3, 0, 0 },
+    { &quad_pipeline[2], NULL, 0, 0, 3, 1, 4, 0, 0 }, { &shadow_pipeline[0], NULL, 0, 0, 3, 1, 2, 1, 0 },
+    { &shadow_pipeline[1], NULL, 0, 0, 3, 1, 3, 1, 0 }, { &shadow_pipeline[2], NULL, 0, 0, 3, 1, 4, 1, 0 },
+    SCREEN(effects_pipeline, effects_frag, 7, 0, 1, output_format, 1),
+    SCREEN(blur_pipeline, blur_frag, 6, 0, 1, output_format, 1),
+    SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
+    SCREEN(corners_pipeline, corners_frag, 1, 0, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 1),
+    SCREEN(shine_pipeline, glow_frag, 1, 0, 1, GLOW, 1),
+};
+enum { JOBS = SDL_arraysize(jobs), WORKERS = 6 };
+static SDL_AtomicInt jobs_taken, jobs_made, jobs_done;      /* jobs_done: tried out too */
+static SDL_AtomicInt may_show;          /* the card has nothing to do: the window can be drawn to without waiting */
+
+static SDL_GPUTexture *small_texture(SDL_GPUTextureFormat format)
+{
+    SDL_GPUTextureCreateInfo info;
+
+    SDL_zero(info);
+    info.format = format;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = info.height = info.layer_count_or_depth = info.num_levels = 1;
+    return check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
+}
+
+/* Some drivers wait with the work until something is drawn: draws nothing, once, into textures of one dot */
+static void try_out(const Job *job)
+{
+    static const Uint8 nothing[1024];
+    static const SDL_Rect nowhere;
+    SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
+    SDL_GPUBuffer *buffers[3] = { vdp1_buffer, vdp2_buffer, rest_buffer }, *corner = NULL;
+    SDL_GPUTexture *seen = small_texture(output_format), *drawn_to[4];
+    SDL_GPUTextureSamplerBinding from[8];
+    SDL_GPUColorTargetInfo to[4];
+    SDL_GPUBufferBinding vertex;
+    SDL_GPURenderPass *pass;
+    SDL_GPUFence *done;
+    int i;
+
+    SDL_zeroa(to);
+    for (i = 0; i < job->count; i++) {
+        to[i].texture = drawn_to[i] = small_texture(job->code ? job->format : formats[i]);
+        to[i].load_op = SDL_GPU_LOADOP_CLEAR;
+        to[i].store_op = SDL_GPU_STOREOP_STORE;
+    }
+    for (i = 0; i < 8; i++) {
+        from[i].texture = seen;
+        from[i].sampler = sampler;
+    }
+    SDL_PushGPUVertexUniformData(commands, 0, nothing, sizeof nothing);
+    SDL_PushGPUFragmentUniformData(commands, 0, nothing, sizeof nothing);
+    pass = SDL_BeginGPURenderPass(commands, to, (Uint32)job->count, NULL);
+    SDL_BindGPUGraphicsPipeline(pass, *job->to);
+    SDL_SetGPUScissor(pass, &nowhere);
+    if (!job->code) {
+        SDL_zero(vertex);
+        vertex.buffer = corner = buffer(sizeof(Vertex) * 3, SDL_GPU_BUFFERUSAGE_VERTEX);
+        SDL_BindGPUVertexBuffers(pass, 0, &vertex, 1);
+    }
+    if (job->samplers)
+        SDL_BindGPUFragmentSamplers(pass, 0, from, (Uint32)job->samplers);
+    if (job->buffers)
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, (Uint32)job->buffers);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+    done = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+    if (done) {
+        SDL_WaitForGPUFences(gpu, true, &done, 1);
+        SDL_ReleaseGPUFence(gpu, done);
+    }
+    for (i = 0; i < job->count; i++)
+        SDL_ReleaseGPUTexture(gpu, drawn_to[i]);
+    SDL_ReleaseGPUTexture(gpu, seen);
+    if (corner)
+        SDL_ReleaseGPUBuffer(gpu, corner);
+}
+
+static int SDLCALL work(void *data)
+{
+    int i;
+
+    (void)data;
+    while ((i = SDL_AddAtomicInt(&jobs_taken, 1)) < JOBS) {
+        const Job *job = &jobs[i];
+        *job->to = job->code ? screen_wide(shader(job->code, job->size, 1, job->samplers, job->buffers, job->uniforms),
+                                           job->format, 0, job->count) : make_quads(job->shadow, job->count);
+        SDL_AddAtomicInt(&jobs_made, 1);
+    }
+    return 0;
+}
+
+static int SDLCALL try_all(void *data)
+{
+    int i;
+
+    (void)data;
+    while (SDL_GetAtomicInt(&jobs_made) < JOBS)
+        SDL_Delay(5);
+    for (i = 0; i < JOBS; i++) {
+        while (SDL_GetAtomicInt(&may_show))             /* first the window shows how far it is */
+            SDL_Delay(1);
+        try_out(&jobs[i]);
+        SDL_AddAtomicInt(&jobs_done, 1);
+        SDL_SetAtomicInt(&may_show, 1);
+    }
+    return 0;
+}
+
+static void show_loading(float done)
+{
+    static float shown = -1;
+    SDL_GPUCommandBuffer *commands;
+    SDL_GPUTexture *screen = NULL;
+    Uint32 w = 0, h = 0;
+
+    if (done == shown)
+        return;
+    commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
+    if (SDL_AcquireGPUSwapchainTexture(commands, window, &screen, &w, &h) && screen) {
+        shown = done;
+        const float size = SDL_min((float)w / 320, (float)h / 240);
+        const SDL_Rect r = { (int)((float)w - 320 * size) / 2, (int)((float)h - 240 * size) / 2, (int)(320 * size), (int)(240 * size) };
+        send_menu(commands, menu_loading(done));
+        to_screen(commands, screen, menu_texture, r);
+    }
+    SDL_SubmitGPUCommandBuffer(commands);
+}
+
+int render_start(void)
+{
+    gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
+    return gpu != NULL;
+}
+
 int render_init(SDL_Window *w, int without_x, int without_y)
 {
     SDL_GPUSamplerCreateInfo nearest;
     SDL_GPUTransferBufferCreateInfo t;
+    SDL_Thread *workers[WORKERS + 1];
+    const int count = SDL_clamp(SDL_GetNumLogicalCPUCores() - 1, 1, WORKERS);
+    const Uint64 began = SDL_GetTicks();
+    int i;
 
     window = w;
     alone_width = without_x;
     alone_height = without_y;
-    gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
-    if (!gpu)
-        return 0;
     if (window && !SDL_ClaimWindowForGPUDevice(gpu, window))
         return 0;
-    make_quad_pipelines();
-    screen_pipeline[0] = screen_wide(SHADER(vdp2_frag, 1, 2, 3, 1), output_format, 0, 1);
-    screen_pipeline[1] = screen_wide(SHADER(vdp2_frag, 1, 2, 3, 1), output_format, 0, 3);
-    fit_pipeline = screen_wide(SHADER(fit_frag, 1, 1, 0, 1), output_format, 0, 1);
-    corners_pipeline = screen_wide(SHADER(corners_frag, 1, 1, 0, 1), SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 0, 1);
-    shine_pipeline = screen_wide(SHADER(glow_frag, 1, 1, 0, 1), GLOW, 0, 1);
-    effects_pipeline = screen_wide(SHADER(effects_frag, 1, 7, 0, 1), output_format, 0, 1);
-    blur_pipeline = screen_wide(SHADER(blur_frag, 1, 6, 0, 1), output_format, 0, 1);
-    menu_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), output_format, 1, 1);
-    if (window)
-        copy_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1);
     SDL_zero(nearest);
     nearest.address_mode_u = nearest.address_mode_v = nearest.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     sampler = check(SDL_CreateGPUSampler(gpu, &nearest), "The graphics card can't draw this");
@@ -203,6 +362,27 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     t.size = VRAM * 2 + REST * 4;
     upload = check(SDL_CreateGPUTransferBuffer(gpu, &t), "Not enough video memory");
+    menu_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), output_format, 1, 1);
+    if (window)
+        copy_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1);
+    SDL_SetAtomicInt(&may_show, 1);
+    for (i = 0; i <= count; i++) {
+        workers[i] = SDL_CreateThread(i < count ? work : try_all, "shaders", NULL);
+        if (!workers[i])
+            fail("No thread: %s", SDL_GetError());
+    }
+    while (SDL_GetAtomicInt(&jobs_done) < JOBS) {
+        events();
+        SDL_Delay(2);
+        if (!SDL_GetAtomicInt(&may_show))
+            continue;
+        if (window && SDL_GetTicks() - began > 200)         /* later starts are quick: nothing flashes by */
+            show_loading((float)(SDL_GetAtomicInt(&jobs_made) + SDL_GetAtomicInt(&jobs_done)) / (2 * JOBS));
+        if (SDL_GetAtomicInt(&jobs_made) == JOBS)
+            SDL_SetAtomicInt(&may_show, 0);
+    }
+    for (i = 0; i <= count; i++)
+        SDL_WaitThread(workers[i], NULL);
     return 1;
 }
 
@@ -792,8 +972,8 @@ static void glow(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *from, SDL_GPUTe
 /* The picture that is to be shown: drawn, or with the effects */
 static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
 {
-    static const float mirror[3] = { 0, 0.75f, 1.2f }, spread_by[3] = { 0, 0.4f, 0.8f };
-    static const float dark[3] = { 0, 0.6f, 1 }, light[3] = { 0, 0.9f, 1.7f }, bright[3] = { 0, 0.55f, 1.1f };
+    static const float water[3] = { 0, 0.25f, 0.75f }, shine[3] = { 0, 0.6f, 0.96f }, spread_by[3] = { 0, 0.4f, 0.8f };
+    static const float dark[3] = { 0, 0.45f, 0.8f }, light[3] = { 0, 0.9f, 1.7f }, bright[3] = { 0, 0.55f, 1.1f };
     SDL_GPUTexture *from[7];
     const int more = effects_wanted();
     Space s;
@@ -813,7 +993,7 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.more[1] = settings.explosion_light ? (float)find_lights(&s) : 0;
     if (camera_seen(s.camera, s.was, part)) {
         const int floor = stage_number != 0 && stage_number != 5;
-        s.extra[0] = mirror[mirrors()] * (floor ? 0.8f : 1);
+        s.extra[0] = floor ? shine[mirrors()] : water[mirrors()];
         s.more[2] = floor ? 0 : 1.0f;        /* a floor has no ripples */
         s.more[3] = (float)floor;
         s.extra[2] = more == 2 ? spread_by[settings.motion_blur] : 0;
@@ -863,9 +1043,10 @@ static void finish(SDL_GPUCommandBuffer *commands)
     frame.lines[1] = frame.lines[0] < 0.5f ? dark[settings.scan_lines] : 0;     /* a line needs some dots to be dark between */
     frame.lines[2] = sharp[settings.sharper];
     pass_over(commands, fit_pipeline, output, 1, &from, 1, &frame, sizeof frame);
-    if (menu_shown()) {
+    if (menu_shown() || settings.show_fps) {
         const float w = (float)SDL_min(output_width, output_height * 4 / 3), h = w * 3 / 4;
-        const SDL_GPUViewport v = { ((float)output_width - w) / 2, ((float)output_height - h) / 2, w, h, 0, 1 };
+        const SDL_GPUViewport v = { ((float)output_width - w) / (menu_shown() ? 2 : 1), menu_shown() ? ((float)output_height - h) / 2 : 0, w, h, 0, 1 };
+        menu_place(place.x + v.x, place.y + v.y, w / 320);
         SDL_GPUTextureSamplerBinding b = { menu_texture, sampler };
         SDL_GPUColorTargetInfo to;
         SDL_GPURenderPass *pass;
@@ -882,9 +1063,8 @@ static void finish(SDL_GPUCommandBuffer *commands)
     }
 }
 
-static void send_menu(SDL_GPUCommandBuffer *commands)
+static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s)
 {
-    const SDL_Surface *s = menu_picture();
     SDL_GPUTransferBufferCreateInfo t;
     SDL_GPUTransferBuffer *b;
     SDL_GPUTextureTransferInfo from;
@@ -956,6 +1136,23 @@ static SDL_Rect picture_in(int w, int h)
     return r;
 }
 
+static void count_picture(SDL_GPUCommandBuffer *commands)
+{
+    static Uint64 since;
+    static int count, fps;
+    const Uint64 now = SDL_GetTicks();
+
+    count++;
+    if (now - since >= 500) {
+        fps = (int)(((Uint64)count * 1000 + (now - since) / 2) / (now - since));
+        if (now - since > 2000)         /* it was off, or the game stood still */
+            fps = 0;
+        since = now;
+        count = 0;
+    }
+    send_menu(commands, menu_fps(fps));
+}
+
 void render_frame(float to_now)
 {
     SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
@@ -971,30 +1168,19 @@ void render_frame(float to_now)
     }
     r = window ? picture_in((int)w, (int)h) : picture_in(alone_width, alone_height);
     set_size(r.w, r.h);
+    place = r;
     part = motion_cut() ? 1 : to_now;
     make_vertices();
     send_all(commands);
     fresh = 0;
     if (menu_shown())
-        send_menu(commands);
+        send_menu(commands, menu_picture());
+    else if (settings.show_fps)
+        count_picture(commands);
     draw_all(commands);
     finish(commands);
-    if (screen) {
-        SDL_GPUColorTargetInfo to;
-        SDL_GPUTextureSamplerBinding from = { output, sampler };
-        SDL_GPUViewport v = { (float)r.x, (float)r.y, (float)r.w, (float)r.h, 0, 1 };
-        SDL_GPURenderPass *pass;
-        SDL_zero(to);
-        to.texture = screen;
-        to.load_op = SDL_GPU_LOADOP_CLEAR;
-        to.store_op = SDL_GPU_STOREOP_STORE;
-        pass = SDL_BeginGPURenderPass(commands, &to, 1, NULL);
-        SDL_BindGPUGraphicsPipeline(pass, copy_pipeline);
-        SDL_SetGPUViewport(pass, &v);
-        SDL_BindGPUFragmentSamplers(pass, 0, &from, 1);
-        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-        SDL_EndGPURenderPass(pass);
-    }
+    if (screen)
+        to_screen(commands, screen, output, r);
     if (!SDL_SubmitGPUCommandBuffer(commands))
         fail("The graphics card stopped: %s", SDL_GetError());
 }

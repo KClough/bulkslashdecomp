@@ -30,11 +30,31 @@ static jmp_buf out;
 #ifdef PILOT                                /* tests/pilot.c plays by itself */
 extern int pilot_stage, pilot_hit, pilot_every;
 extern const char *pilot_folder;
+static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
 static int hash_every, say_pictures;
 int say_rumble;
 int pilot_frame(void);
 u16 pilot_buttons(void);
 #endif
+
+static SDL_IOStream *log_file;
+static char other_text[1024];
+static SDL_AtomicInt other_failed;
+static int starting = 1;                    /* the game doesn't run yet */
+
+void log_line(const char *format, ...)
+{
+    char text[1100];
+    va_list args;
+
+    if (!log_file)
+        return;
+    va_start(args, format);
+    SDL_vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    SDL_IOprintf(log_file, "%6d ms  %s\r\n", (int)SDL_GetTicks(), text);
+    SDL_FlushIO(log_file);
+}
 
 void fail(const char *format, ...)
 {
@@ -44,7 +64,14 @@ void fail(const char *format, ...)
     va_start(args, format);
     SDL_vsnprintf(text, sizeof text, format, args);
     va_end(args);
+    if (!SDL_IsMainThread()) {              /* the window's thread says it: see events() */
+        SDL_strlcpy(other_text, text, sizeof other_text);
+        SDL_SetAtomicInt(&other_failed, 1);
+        for (;;)
+            SDL_Delay(1000);
+    }
     fprintf(stderr, "bulkslash: %s\n", text);
+    log_line("failed: %s", text);
     if (!no_window)
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", text, window);
     exit(1);
@@ -104,17 +131,27 @@ u16 pad_buttons(void)
     return (u16)~pressed;
 }
 
-static void events(void)
+void events(void)
 {
+    static Uint64 before;
+    const Uint64 now = SDL_GetTicks();
     SDL_Event e;
+
+    if (before && now - before > 1000)
+        log_line("the window didn't answer for %d ms, frame %d", (int)(now - before), shown);
+    before = now;
+    if (SDL_GetAtomicInt(&other_failed))
+        fail("%s", other_text);
 
     while (SDL_PollEvent(&e)) {
         input_event(&e);
-        if (menu_event(&e))
+        if (!starting && menu_event(&e))
             continue;
         if (e.type == SDL_EVENT_QUIT) {
             if (window)
                 settings_write_window();
+            if (starting)
+                _Exit(0);                   /* the graphics driver may still be at work */
             quit_game();
         }
         if (e.type == SDL_EVENT_WINDOW_RESIZED && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
@@ -134,8 +171,8 @@ static void events(void)
         if (settings.full_screen != ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0))
             settings.full_screen ^= 1;                  /* it can't be */
     }
-    if (window && SDL_CursorVisible() == (settings.full_screen != 0))       /* the pointer is of no use there */
-        settings.full_screen ? SDL_HideCursor() : SDL_ShowCursor();
+    if (window && SDL_CursorVisible() == (settings.full_screen && !menu_shown()))       /* it is of use only in the menu */
+        settings.full_screen && !menu_shown() ? SDL_HideCursor() : SDL_ShowCursor();
 }
 
 /* ---- frames ---- */
@@ -168,37 +205,59 @@ static Uint64 refresh_time(void)
     return (Uint64)(1e9f / rate);
 }
 
+/* A picture for as long as the monitor shows it. Where nothing waits for the monitor, or it isn't as fast as it says, a
+ * steady clock does */
+static void show_at(float part)
+{
+    static Uint64 tick;
+    const Uint64 refresh = refresh_time();
+    Uint64 now;
+
+#ifdef PILOT
+    if (say_pictures)
+        printf("picture of frame %d at %.3f, %.2f ms\n", shown, part, (double)SDL_GetTicksNS() / 1e6);
+#endif
+    render_frame(part);
+    now = SDL_GetTicksNS();
+    tick += refresh;
+    if (tick > now + refresh * 2 || tick + refresh < now)
+        tick = now;
+    else if (now + refresh / 4 < tick)
+        wait_until(tick);
+    else
+        tick = (Uint64)((Sint64)tick + (Sint64)(now - tick) / 8);
+}
+
 /* Shows a frame for as long as it lasts, moving from the one before to it */
 static void show_moving(int blanks)
 {
     static Uint64 clock;                    /* when the picture is seen; steadier than the time render_frame returns */
     const Uint64 length = (Uint64)blanks * 1001000000ull / 60, refresh = refresh_time(), end = due(blanks), start = end - length;
-    const Uint64 even = (length + refresh / 2) / refresh;       /* so many pictures for each frame, if that comes out */
-    const int comes_out = SDL_abs((int)(length - even * refresh)) < (int)(length / 25);
-    Uint64 now = SDL_GetTicksNS(), till, count = 0;
-    float part;
+    const int even = (int)((length + refresh / 2) / refresh);   /* so many pictures for each frame, if that comes out */
+    Uint64 now = SDL_GetTicksNS();
+    int i, count = even;
 
+    if (even && SDL_abs((int)(length - (Uint64)even * refresh)) < (int)(length / 200)) {
+        /* The monitor sets the pace then: always as many, unless the time is off by most of a picture */
+        const Sint64 late = (Sint64)(now + (Uint64)even * refresh - end);
+        if (late > (Sint64)refresh * 3 / 4 && even > 1)
+            count--;
+        else if (late < -(Sint64)refresh * 3 / 4)
+            count++;
+        for (i = 1; i <= count; i++)
+            show_at((float)i / (float)count);
+        next_frame = (Uint64)((Sint64)end + SDL_clamp((Sint64)(SDL_GetTicksNS() - end), -(Sint64)refresh, (Sint64)refresh) / 8);
+        return;
+    }
     do {
-        const Uint64 began = now;
         clock += refresh;
         if (clock > now + refresh || clock + refresh < now)
             clock = now;
         else
-            clock += (Uint64)((Sint64)(now - clock) / 8);
-        till = clock + refresh;             /* it is seen until then */
-        part = till + refresh / 8 >= end ? 1 : till <= start ? 0 : (float)(till - start) / (float)length;
-        if (comes_out)
-            part = ++count < even ? (float)count / (float)even : 1;
-#ifdef PILOT
-        if (say_pictures)
-            printf("picture of frame %d at %.3f, %.2f ms\n", shown, part, (double)SDL_GetTicksNS() / 1e6);
-#endif
-        render_frame(part);
+            clock = (Uint64)((Sint64)clock + (Sint64)(now - clock) / 8);
+        show_at(clock <= start ? 0 : clock >= end ? 1 : (float)(clock - start) / (float)length);
         now = SDL_GetTicksNS();
-        if (now < began + refresh / 2)      /* nothing waits for the monitor */
-            wait_until(SDL_min(began + refresh, end));
-        now = SDL_GetTicksNS();
-    } while (now + refresh / 2 < end);
+    } while (clock + refresh < end);
 }
 
 /* The menu stops the game */
@@ -226,6 +285,15 @@ void frame_shown(int blanks)
     events();
     menu();
 #ifdef PILOT
+    if (halves_from && shown >= halves_from) {              /* each frame, and the picture half of the way to it */
+        char path[1024];
+        int half;
+        for (half = 0; half < 2; half++) {
+            SDL_snprintf(path, sizeof path, "%s/%06d.bmp", pilot_folder, shown * 2 + half);
+            render_frame(half ? 1 : 0.5f);
+            render_save(path);
+        }
+    }
     if (pilot_frame()) {
         char path[1024];
         SDL_snprintf(path, sizeof path, "%s/%06d.bmp", pilot_folder, shown);
@@ -549,6 +617,8 @@ int main(int count, char **args)
             hash_every = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-folder"))
             pilot_folder = next, i++;
+        else if (!strcmp(a, "--halves"))
+            halves_from = SDL_atoi(next), i++;
 #endif
         else if (!strcmp(a, "--keys"))
             script = next, i++;
@@ -567,6 +637,16 @@ int main(int count, char **args)
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
             fail("SDL can't start: %s", SDL_GetError());
     }
+    if (!no_window) {
+        char path[2100];
+        SDL_snprintf(path, sizeof path, "%slog.txt", folder);
+        log_file = SDL_IOFromFile(path, "wb");
+        log_line("Bulk Slash, %s, SDL %d, %d processors, video %s", SDL_GetPlatform(), SDL_GetVersion(), SDL_GetNumLogicalCPUCores(),
+                 SDL_GetCurrentVideoDriver());
+    }
+    if (!render_start())
+        fail("This needs a graphics card with Vulkan: %s", SDL_GetError());
+    log_line("graphics card found");
     if (!find_disc(disc)) {
         SDL_Quit();
         return 0;
@@ -585,17 +665,23 @@ int main(int count, char **args)
         if (!window)
             fail("No window: %s", SDL_GetError());
     }
+    log_line("window %d x %d", wide, high);
     if (!render_init(window, wide, high))
-        fail("This needs a graphics card with Vulkan: %s", SDL_GetError());
+        fail("The window can't be drawn to: %s", SDL_GetError());
+    log_line("shaders ready");
     if (!no_window && !sound_open())
         fprintf(stderr, "bulkslash: no sound: %s\n", SDL_GetError());
     memory_init();
     load_main();
+    log_line("the %s game starts", english ? "English" : "Japanese");
+    starting = 0;
     if (!setjmp(out))
         call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
     sound_close();
     render_end();
     input_close();
+    if (log_file)
+        SDL_CloseIO(log_file);
     SDL_Quit();
     return 0;
 }

@@ -75,8 +75,9 @@ void motion_find(void);                             /* where all of it was in th
 void motion_next(void);
 int motion_cut(void);                               /* nothing leads from the last frame to this one */
 void motion_commands(void);                         /* SGL's commands are done with */
+enum { NUMBERS = 28 };
 typedef struct {
-    float at[24];                                   /* VDP2's rotation parameters, as numbers */
+    float at[NUMBERS];                              /* VDP2's rotation parameters, as numbers */
 } Turning;
 void turning_screens(Turning two[2], float part);
 void direction_of(float x, float y, float z, float to[3]);  /* right, up, forward, as the camera sees it; near: shorter than 1 */
@@ -89,7 +90,7 @@ int ground_seen(float plane[4], float part);         /* the ground in the camera
 extern int stage_number;                            /* 0 to 6 while a stage is played, or -1 */
 u32 stage_place(int which);
 enum { VIEW_MATRIX, CAMERAS, CAMERA, VIEW_DISTANCE, FAR_FADE, MAP_PARTS, BUILDING_SIZES, BUILDING_HIDDEN, TALK_SCENE,
-       SECOND_BATTLE, STAGE };
+       SECOND_BATTLE, STAGE, SKY_X, SKY_Y, GROUND_MATRIX, SET_SCREEN, SET_SCREEN_MATRIX };
 void wide_frame(void);                              /* once for each of the game's frames */
 int wide_extra(void);                               /* how many of VDP1's dots more on each side */
 int tall_extra(void);                               /* and above and below */

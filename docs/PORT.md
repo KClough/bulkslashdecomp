@@ -32,11 +32,15 @@ Every line of the settings menu is an option too, only for that time: `--shape 1
 --rumble light --button-a "Z,Mouse 4,West"`. `--original` and `--modern` set everything; options after them change it further.
 
 Keys at first: arrows, Enter (Start), Z X C (A B C), A S D (X Y Z), Q W (L R); F11: full screen. Pads work too. All can be
-changed on the settings' page BUTTONS: each button of the Saturn's pad takes two keys, mouse buttons (with those at its
+changed on the settings' page Buttons: each button of the Saturn's pad takes two keys, mouse buttons (with those at its
 sides) or turns of the wheel, and one button, trigger or right stick of a pad. Enter, then press it; Delete empties it.
-The page CONTROLS has the rumble (off at first), and what the right stick does: nothing, L and R, or what it does on
+The page Controls has the rumble (off at first), and what the right stick does: nothing, L and R, or what it does on
 Sega's Twin-Stick, for the English version's controller type D.
-F1 or the pad's Back button opens the settings; they are kept in `settings.txt` beside the saves.
+F1 or the pad's Back button opens the settings: a list of pages (Screen, Picture, Effects, Sound, Volume, Controls, Buttons)
+for keys, pad or mouse. They are kept in `settings.txt` beside the saves. The page Screen has an FPS counter.
+
+The first start takes longer: the graphics driver makes its programs then, on other threads (`render_init()`), while the
+window shows how far it is. `log.txt` beside the saves says how long the last start took, and when the window didn't answer.
 The window can have any size and shape, and comes back as it was left. `--size 1280x720` sets it.
 `--help` lists the options with their values; `--no-window --fast --keys 200:s --frames 400 --shot a.bmp` is for tests.
 
@@ -72,7 +76,12 @@ night mode); "Everything as on the Saturn", or `--original`, turns them off agai
 - **Resolution**: the window's, the Saturn's own, or 480 to 4320 lines, whatever the window's size.
 - **Smooth motion** (`src/motion.c`): the game makes 30 pictures a second in the stages; the port shows as many as the
   monitor can. Every thing drawn is known again by a note `translate.py` puts before each call that draws, and is shown
-  on its way from the last frame to this one. That costs up to one frame (1/30 s) of delay.
+  on its way from the last frame to this one. That costs up to one frame (1/30 s) of delay. With a monitor of 60, 120, 180 or
+  240 Hz each frame gets the same number of pictures, and the monitor sets the pace; with others each picture shows the
+  moment it is seen at. The sky moves by less than one of the Saturn's dots.
+- **The ground and the sky are on time**: what VDP1 draws is seen a frame later on the Saturn, so the game shows VDP2's
+  ground and sky a frame late as well. The port has no such delay, so it shows the ground of the newest frame
+  (`read_ground()` in `src/motion.c`: exactly the table the game sends a frame later), or else buildings would slide on it.
 - **View distance**: buildings show 2 or 3 times as far away, and the far haze moves back with it.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
@@ -129,4 +138,5 @@ Its energy and time don't run out, walls don't stop it; the enemies, bosses and 
     cmake -S port -B build/pilot -DPILOT=ON
     build/pilot/bulkslash --no-window --fast --keys 200:s,300:s,400:s,500:s,600:s,700:a,... --pilot 4 --frames 6000 DISC
 
+`--halves N --pilot-folder DIR`: from frame N on, each frame and the picture half of the way to it.
 `--say-pictures`: when each picture is shown, and how far it is between two frames. `--pilot-hit N`: how hard it hits (24); `--pilot-every N --pilot-folder DIR`: a picture every N frames.
