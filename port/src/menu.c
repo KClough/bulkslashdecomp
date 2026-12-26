@@ -253,6 +253,8 @@ void settings_read(void)
     path_of(path, sizeof path);
     text = SDL_LoadFile(path, NULL);
     settings_set(text);
+    if (text && !SDL_strstr(text, "\nkeys 2\n"))
+        input_new_defaults();
     SDL_free(text);
 }
 
@@ -267,6 +269,7 @@ void settings_write(void)
     for (i = 0; i < BUTTONS; i++)
         n += (size_t)SDL_snprintf(text + n, sizeof text - n, "button_%s %d %d %d\n", button_keys[i], bound[i][0], bound[i][1],
                                   bound[i][2]);
+    n += (size_t)SDL_snprintf(text + n, sizeof text - n, "keys 2\n");      /* see input_new_defaults */
     path_of(path, sizeof path);
     if (!SDL_SaveFile(path, text, n))
         fprintf(stderr, "bulkslash: the settings can't be kept: %s\n", SDL_GetError());

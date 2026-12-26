@@ -16,18 +16,18 @@ const char *const button_helps[BUTTONS] = { "Forward; plane: down", "Back; plane
     "Robot or plane", "Attack; hold: charge", "Jump; plane: speed", "Calls your navigator", "Calls your navigator",
     "Calls your navigator", "Turns left", "Turns right", "Pause" };
 static const int first_bound[BUTTONS][SLOTS] = {
-    { SDL_SCANCODE_UP, 0, PAD + SDL_GAMEPAD_BUTTON_DPAD_UP },
-    { SDL_SCANCODE_DOWN, 0, PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN },
-    { SDL_SCANCODE_LEFT, 0, PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT },
-    { SDL_SCANCODE_RIGHT, 0, PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
+    { SDL_SCANCODE_UP, SDL_SCANCODE_W, PAD + SDL_GAMEPAD_BUTTON_DPAD_UP },
+    { SDL_SCANCODE_DOWN, SDL_SCANCODE_S, PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN },
+    { SDL_SCANCODE_LEFT, SDL_SCANCODE_A, PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT },
+    { SDL_SCANCODE_RIGHT, SDL_SCANCODE_D, PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
     { SDL_SCANCODE_Z, 0, PAD + SDL_GAMEPAD_BUTTON_WEST },
     { SDL_SCANCODE_X, 0, PAD + SDL_GAMEPAD_BUTTON_SOUTH },
     { SDL_SCANCODE_C, 0, PAD + SDL_GAMEPAD_BUTTON_EAST },
-    { SDL_SCANCODE_A, 0, PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER },
-    { SDL_SCANCODE_S, 0, PAD + SDL_GAMEPAD_BUTTON_NORTH },
-    { SDL_SCANCODE_D, 0, PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
+    { SDL_SCANCODE_1, 0, PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER },
+    { SDL_SCANCODE_2, 0, PAD + SDL_GAMEPAD_BUTTON_NORTH },
+    { SDL_SCANCODE_3, 0, PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
     { SDL_SCANCODE_Q, 0, AXIS + 2 * SDL_GAMEPAD_AXIS_LEFT_TRIGGER },
-    { SDL_SCANCODE_W, 0, AXIS + 2 * SDL_GAMEPAD_AXIS_RIGHT_TRIGGER },
+    { SDL_SCANCODE_E, 0, AXIS + 2 * SDL_GAMEPAD_AXIS_RIGHT_TRIGGER },
     { SDL_SCANCODE_RETURN, 0, PAD + SDL_GAMEPAD_BUTTON_START },
 };
 int bound[BUTTONS][SLOTS];
@@ -36,6 +36,24 @@ static int state;                       /* what play_state() says */
 static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a short press */
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
+
+/* Settings kept before W, A, S and D were the arrows too: who had the keys of that time gets today's */
+void input_new_defaults(void)
+{
+    static const int old[BUTTONS] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_Z,
+        SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Q, SDL_SCANCODE_W,
+        SDL_SCANCODE_RETURN };
+    int i;
+
+    for (i = 0; i < BUTTONS; i++)
+        if (bound[i][0] != old[i] || (bound[i][1] && bound[i][1] < MOUSE))
+            return;
+    for (i = 0; i < BUTTONS; i++) {
+        bound[i][0] = first_bound[i][0];
+        if (!bound[i][1])
+            bound[i][1] = first_bound[i][1];
+    }
+}
 
 void input_mouse_buttons(void)
 {

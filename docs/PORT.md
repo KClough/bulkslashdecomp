@@ -31,7 +31,7 @@ program, they are in `%APPDATA%\Bulk Slash` or `~/.local/share/Bulk Slash`; what
 Every line of the settings menu is an option too, only for that time: `--shape 16:9 --resolution 1440 --glow strong
 --rumble light --button-a "Z,Mouse 4,West"`. `--original` and `--modern` set everything; options after them change it further.
 
-Keys at first: arrows, Enter (Start), Z X C (A B C), A S D (X Y Z), Q W (L R); F11: full screen. Pads work too. All can be
+Keys at first: arrows or W A S D, Enter (Start), Z X C (A B C), 1 2 3 (X Y Z), Q E (L R); F11: full screen. Pads work too. All can be
 changed on the settings' page Buttons: each button of the Saturn's pad takes two keys, mouse buttons (with those at its
 sides) or turns of the wheel, and one button, trigger or right stick of a pad. Enter, then press it; Delete empties it.
 The page Controls has the rumble (off at first), and what the right stick does: nothing, L and R, or what it does on

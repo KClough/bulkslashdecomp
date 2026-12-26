@@ -19,6 +19,7 @@ int input_code_of(const char *name);                /* the same names, or a key'
 const char *input_name(int code);                   /* 8 letters at most */
 int input_pad(void);                                /* is there one? */
 void input_close(void);
+void input_new_defaults(void);
 void input_defaults_all(void);                       /* with the mouse's, if it steers */
 void input_mouse_buttons(void);                      /* gives the mouse's buttons something to do, if none has */
 int same_word(const char *a, const char *b);
