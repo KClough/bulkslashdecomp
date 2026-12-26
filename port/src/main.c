@@ -120,7 +120,7 @@ static u16 scripted(void)
 
 u16 pad_buttons(void)
 {
-    u16 pressed = scripted() | input_buttons();
+    u16 pressed = scripted() | input_buttons(play_state());
 
 #ifdef PILOT
     pressed |= pilot_buttons();

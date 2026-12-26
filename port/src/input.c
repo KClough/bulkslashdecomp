@@ -32,6 +32,7 @@ static const int first_bound[BUTTONS][SLOTS] = {
 };
 int bound[BUTTONS][SLOTS];
 static SDL_Gamepad *gamepad;
+static int state;                       /* what play_state() says */
 static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a short press */
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
@@ -68,6 +69,19 @@ void input_event(const SDL_Event *e)
         wheel_until[wheel_of(e)] = SDL_GetTicks() + WHEEL_TIME;
 }
 
+/* The sticks as the player wants them. An axis is what it is for: LEFTX and LEFTY steer, whichever stick that is */
+static int axis_of(int axis)
+{
+    const int stick = axis < SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    int from = axis, v, invert;
+
+    if (stick && state && settings.swap_sticks > 2 - state)         /* 1: as the plane, 2: as the robot too */
+        from = (axis + 2) % 4;
+    v = SDL_GetGamepadAxis(gamepad, (SDL_GamepadAxis)from);
+    invert = from == SDL_GAMEPAD_AXIS_LEFTY ? settings.invert_left : from == SDL_GAMEPAD_AXIS_RIGHTY ? settings.invert_right : 0;
+    return state && invert > 2 - state ? -v : v;
+}
+
 static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFlags mouse)
 {
     if (code <= 0)
@@ -84,26 +98,26 @@ static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFla
         return code - PAD < SDL_GAMEPAD_BUTTON_COUNT && SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)(code - PAD));
     else {
         const int axis = (code - AXIS) / 2;
-        const int v = axis < SDL_GAMEPAD_AXIS_COUNT ? SDL_GetGamepadAxis(gamepad, (SDL_GamepadAxis)axis) : 0;
+        const int v = axis < SDL_GAMEPAD_AXIS_COUNT ? axis_of(axis) : 0;
         return (code & 1 ? -v : v) > (axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? TRIGGER : STICK);
     }
 }
 
-u16 input_buttons(void)
+u16 input_buttons(int playing)
 {
     int count, i, k;
     const bool *keys = SDL_GetKeyboardState(&count);
     const SDL_MouseButtonFlags mouse = SDL_GetMouseFocus() ? SDL_GetMouseState(NULL, NULL) : 0;
     u16 all = 0;
 
+    state = playing;
     for (i = 0; i < BUTTONS; i++)
         for (k = 0; k < SLOTS; k++)
             if (pressed(bound[i][k], keys, count, mouse))
                 all |= bits[i];
     if (gamepad) {
-        const int x = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY);
-        const int right_x = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTX);
-        const int right_y = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTY);
+        const int x = axis_of(SDL_GAMEPAD_AXIS_LEFTX), y = axis_of(SDL_GAMEPAD_AXIS_LEFTY);
+        const int right_x = axis_of(SDL_GAMEPAD_AXIS_RIGHTX), right_y = axis_of(SDL_GAMEPAD_AXIS_RIGHTY);
         all |= x < -STICK ? LEFT : x > STICK ? RIGHT : 0;
         all |= y < -STICK ? UP : y > STICK ? DOWN : 0;
         if (settings.right_stick == 1)

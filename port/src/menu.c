@@ -25,11 +25,12 @@ static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
 enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, MAIN, PAGES, NOWHERE };
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
+static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
 static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "SETTINGS" };
 static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons" };
-static const char *const link_helps[] = { "Shape, resolution, full screen", "Colors, textures, scan lines", "Light, water, floors, blur",
-    "Speakers, echo, bass", "Music, effects, voices", "Rumble and the right stick", "Keys, mouse and pad" };
+static const char *const link_helps[] = { "Aspect ratio, resolution, full screen, FPS", "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
+    "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad" };
 typedef struct {
     int page;
     const char *name, *key, *help;
@@ -37,11 +38,11 @@ typedef struct {
     const char *const *words;       /* or numbers */
 } Line;
 static const Line lines[] = {
-    { SCREEN, "Picture shape", "shape", "Wider: more to see at the sides", &settings.shape, 0, 5, shapes },
-    { SCREEN, "Panels", "panels_out", "Where they are in a wide picture", &settings.panels_out, 0, 1, places },
+    { SCREEN, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, 5, shapes },
+    { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
     { SCREEN, "Resolution", "resolution", "How finely all is drawn", &settings.resolution, 0, 8, resolutions },
     { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
-    { SCREEN, "Smooth motion", "smooth_motion", "As many pictures as your monitor", &settings.smooth_motion, 0, 1, off_on },
+    { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
     { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
@@ -55,9 +56,9 @@ static const Line lines[] = {
     { PICTURE, "Saturation", "saturation", "How colorful it is", &settings.saturation, -5, 5, NULL },
     { EFFECTS, "Glow", "glow", "Explosions, shots and engines", &settings.glow, 0, 2, strengths },
     { EFFECTS, "Light of explosions", "explosion_light", "It falls on what is near", &settings.explosion_light, 0, 2, strengths },
-    { EFFECTS, "Darker corners", "corners", "Where things stand or meet", &settings.corners, 0, 2, strengths },
-    { EFFECTS, "Water mirrors", "water", "Sky and buildings, stages 1 and 6", &settings.water, 0, 2, strengths },
-    { EFFECTS, "Shiny floors", "floors", "Stages 2, 5 and 7", &settings.floors, 0, 2, strengths },
+    { EFFECTS, "Ambient occlusion", "corners", "Soft shadows where things stand or meet", &settings.corners, 0, 2, strengths },
+    { EFFECTS, "Water reflection", "water", "Of the sky and buildings, in stages 1 and 6", &settings.water, 0, 2, strengths },
+    { EFFECTS, "Shiny floors", "floors", "Reflections on the floor in stages 2, 5 and 7", &settings.floors, 0, 2, strengths },
     { EFFECTS, "Motion blur", "motion_blur", "Your machine stays sharp", &settings.motion_blur, 0, 2, strengths },
     { EFFECTS, "Distant ground", "calm_ground", "Calm: it flickers less", &settings.calm_ground, 0, 1, calm },
     { EFFECTS, "Smooth transparency", "smooth_mesh", "Instead of every second dot", &settings.smooth_mesh, 0, 1, off_on },
@@ -65,14 +66,17 @@ static const Line lines[] = {
     { VOLUME, "Music", "music_volume", "", &settings.music_volume, 0, 10, NULL },
     { VOLUME, "Effects", "effects_volume", "", &settings.effects_volume, 0, 10, NULL },
     { VOLUME, "Voices", "voice_volume", "The navigators", &settings.voice_volume, 0, 10, NULL },
-    { SOUND, "Effects at once", "more_effects", "The Saturn's game plays only two", &settings.more_effects, 0, 1, many },
+    { SOUND, "Effects at once", "more_effects", "The original game plays only two at a time", &settings.more_effects, 0, 1, many },
     { SOUND, "Speakers", "speakers", "All around: with all effects", &settings.speakers, 0, 4, speakers },
     { SOUND, "Echo", "echo", "Of streets, tunnels and halls", &settings.echo, 0, 2, strengths },
     { SOUND, "Deep bass", "bass", "Explosions and music", &settings.bass, 0, 2, strengths },
     { SOUND, "Clear sound", "clear", "Finer than the Saturn's chip", &settings.clear, 0, 1, off_on },
-    { SOUND, "Night mode", "night", "Loud things quieter, others louder", &settings.night, 0, 1, off_on },
+    { SOUND, "Night mode", "night", "Loud things are quieter, quiet things louder", &settings.night, 0, 1, off_on },
     { CONTROLS, "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
-    { CONTROLS, "Right stick", "right_stick", "Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
+    { CONTROLS, "Right stick", "right_stick", "What it does. Twin-Stick is for controller type D", &settings.right_stick, 0, 2, sticks },
+    { CONTROLS, "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
+    { CONTROLS, "Invert left Y", "invert_left", "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
+    { CONTROLS, "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
     { NOWHERE, "", "window_width", "", &settings.window_width, 0, 16384, NULL },
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
@@ -189,7 +193,7 @@ int settings_option(const char *name, const char *value)
         }
     for (i = 0; i < LINES; i++) {
         const Line *l = &lines[i];
-        if (l->page == NOWHERE || !same_word(name, l->key))
+        if (l->page == NOWHERE || (!same_word(name, l->key) && !same_word(name, l->name)))      /* --hud is --panels-out */
             continue;
         if (value_of(l, value, l->value))
             return 2;
@@ -306,6 +310,9 @@ static void preset(const Settings *s)
     settings.night = was.night;
     settings.rumble = was.rumble;
     settings.right_stick = was.right_stick;
+    settings.swap_sticks = was.swap_sticks;
+    settings.invert_left = was.invert_left;
+    settings.invert_right = was.invert_right;
     settings.full_screen = was.full_screen;
     settings.show_fps = was.show_fps;
     settings.window_width = was.window_width;
@@ -362,7 +369,7 @@ void menu_place(float x, float y, float size)
     place_size = size;
 }
 
-enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 34, CELL = 72 };
+enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
 static float step_of(void) { return page == ON_PAD ? 10 : 14; }
 static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
 static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
@@ -544,6 +551,22 @@ SDL_Surface *menu_loading(float done)
     return picture;
 }
 
+/* What a line is for, on two lines if it has to */
+static void write_two(float x, float y, const char *text)
+{
+    enum { MOST = 32 };
+    char first[MOST + 1];
+    size_t n = SDL_strlen(text);
+
+    if (n > MOST) {
+        for (n = MOST; n && text[n] != ' '; n--)
+            ;
+        write(x, y + 10, 0, text + n + 1);
+    }
+    SDL_strlcpy(first, text, n + 1);
+    write(x, y, 0, first);
+}
+
 static void draw_row(int row)
 {
     const Line *l = setting(row);
@@ -553,8 +576,8 @@ static void draw_row(int row)
     int k;
 
     if (page == MAIN) {
-        write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Everything as on the Saturn" : row == MODERN ?
-              "Everything modern" : "Back to the game");
+        write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Original preset" : row == MODERN ?
+              "Modern preset" : "Back to the game");
         if (row < LINKS)
             write(RIGHT - 24, y, here, ">");
     } else if (row == rows() - 1)
@@ -611,16 +634,16 @@ SDL_Surface *menu_picture(void)
     if (asking)
         help = slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
-        help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound of 1997" : line == MODERN ?
-            "The best picture and sound" : "";
+        help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
+            "Widescreen, smooth motion, effects, better sound" : "";
     else if (line == rows() - 1)
         help = "";
     else if (page == ON_PAD)
-        help = line < BUTTONS ? button_helps[line] : "All buttons as they were at first";
+        help = line < BUTTONS ? button_helps[line] : "Sets all buttons back to how they were at first";
     else
         help = setting(line)->help;
-    fill(LEFT + 8, top + high - 30, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
-    write(32, top + high - 25, 0, help);
+    fill(LEFT + 8, top + high - 40, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+    write_two(32, top + high - 35, help);
     write(32, top + high - 13, 0, page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ? "Enter: set  Del: none  Esc: back"
         : "< >: change      Esc: back");
     SDL_RenderPresent(pen);

@@ -90,7 +90,9 @@ int ground_seen(float plane[4], float part);         /* the ground in the camera
 extern int stage_number;                            /* 0 to 6 while a stage is played, or -1 */
 u32 stage_place(int which);
 enum { VIEW_MATRIX, CAMERAS, CAMERA, VIEW_DISTANCE, FAR_FADE, MAP_PARTS, BUILDING_SIZES, BUILDING_HIDDEN, TALK_SCENE,
-       SECOND_BATTLE, STAGE, SKY_X, SKY_Y, GROUND_MATRIX, SET_SCREEN, SET_SCREEN_MATRIX };
+       SECOND_BATTLE, STAGE, SKY_X, SKY_Y, GROUND_MATRIX, SET_SCREEN, SET_SCREEN_MATRIX,
+       PLAYER, PAUSED };
+int play_state(void);                               /* 0: menus and the like, 1: the player is the robot, 2: the plane */
 void wide_frame(void);                              /* once for each of the game's frames */
 int wide_extra(void);                               /* how many of VDP1's dots more on each side */
 int tall_extra(void);                               /* and above and below */

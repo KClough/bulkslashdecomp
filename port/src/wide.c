@@ -22,6 +22,15 @@ u32 stage_place(int which)
     return p[which];
 }
 
+int play_state(void)
+{
+    enum { FORM = 0x8A };
+
+    if (stage_number < 0 || r16s(stage_place(PAUSED)) || r16s(stage_place(TALK_SCENE)))
+        return 0;
+    return r16u(stage_place(PLAYER) + FORM) ? 2 : 1;
+}
+
 int wide_extra(void) { return extra; }
 int tall_extra(void) { return extra_down; }
 float panels_out(void) { return slide; }

@@ -35,7 +35,10 @@ Keys at first: arrows, Enter (Start), Z X C (A B C), A S D (X Y Z), Q W (L R); F
 changed on the settings' page Buttons: each button of the Saturn's pad takes two keys, mouse buttons (with those at its
 sides) or turns of the wheel, and one button, trigger or right stick of a pad. Enter, then press it; Delete empties it.
 The page Controls has the rumble (off at first), and what the right stick does: nothing, L and R, or what it does on
-Sega's Twin-Stick, for the English version's controller type D.
+Sega's Twin-Stick, for the English version's controller type D. "Swap sticks" makes each stick do what the other did, in
+flight only (walk with the left one, fly with the right one) or always; "Invert left Y" and "Invert right Y" turn a stick's
+up and down around, in flight or always. The game's menus, the pause and the talks are never swapped or inverted
+(`play_state`), and the direction buttons and keys stay as they are.
 F1 or the pad's Back button opens the settings: a list of pages (Screen, Picture, Effects, Sound, Volume, Controls, Buttons)
 for keys, pad or mouse. They are kept in `settings.txt` beside the saves. The page Screen has an FPS counter.
 
@@ -66,11 +69,11 @@ The window can have any size and shape, and comes back as it was left. `--size 1
 - `src/movie.c` plays the films with the decoder in `src/cinepak.c`. `tests/film.py` compares it with ffmpeg's.
 
 ## Modern features
-All are off at first. "Everything modern" in the settings, or `--modern`, turns them on, except what is a matter of taste
+All are off at first. "Modern preset" in the settings, or `--modern`, turns them on, except what is a matter of taste
 (smooth textures, shiny floors, motion blur, sharper, colors, scan lines, echo, deep bass,
-night mode); "Everything as on the Saturn", or `--original`, turns them off again.
+night mode); "Original preset", or `--original`, turns them off again.
 
-- **Picture shape** (`src/wide.c`): a stage can be 4:3, 16:10, 16:9, 21:9, 32:9, or as the window is, from 9:16 (more to
+- **Aspect ratio** (`src/wide.c`): a stage can be 4:3, 16:10, 16:9, 21:9, 32:9, or as the window is, from 9:16 (more to
   see above and below) to 32:9. Menus, films and briefings stay 4:3. The panels stand at the sides, and come to the middle
   while something lies across the places where their picture is cut.
 - **Resolution**: the window's, the Saturn's own, or 480 to 4320 lines, whatever the window's size.
@@ -87,9 +90,9 @@ night mode); "Everything as on the Saturn", or `--original`, turns them off agai
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
   second dot).
 - **Glow** of explosions, shots, engines and lamps, **light of explosions** on the ground, buildings and machines near them, and
-  **darker corners** where things stand or meet: `shaders/glow.frag`, `effects.frag`, `corners.frag`. For these the quads also
+  **ambient occlusion** (darker corners) where things stand or meet: `shaders/glow.frag`, `effects.frag`, `corners.frag`. For these the quads also
   write down each dot's distance and which way it faces, and `vdp2.frag` what shines and what is a panel. Panels never glow.
-- **Water mirrors** the sky, buildings and machines, with moving ripples, in stage 1 (the sea) and 6 (the ice). The game
+- **Water reflection**: the water mirrors the sky, buildings and machines, with moving ripples, in stage 1 (the sea) and 6 (the ice). The game
   doesn't mark water: `water_at` in `vdp2.frag` knows it by the pieces of the ground's map. It can only mirror what is on
   the screen, so it fades when the camera looks down.
 - **Shiny floors**: the same mirror without ripples, over the floor's own color, in the night city (2), the tunnels (5) and

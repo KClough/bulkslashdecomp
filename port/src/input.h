@@ -12,7 +12,7 @@ extern int bound[BUTTONS][SLOTS];                   /* what input_code gives; 0:
 
 void input_defaults(void);
 void input_event(const SDL_Event *e);               /* pads that come and go, the mouse's wheel */
-u16 input_buttons(void);                            /* 1 is pressed */
+u16 input_buttons(int playing);                     /* 1 is pressed; playing: see play_state() */
 int input_code(const SDL_Event *e, int *pad);       /* what was pressed, or 0; pad: 1 if on a pad */
 void input_bind(int button, int slot, int code);    /* and takes it from the button that had it */
 int input_code_of(const char *name);                /* the same names, or a key's own; -1: there is none */

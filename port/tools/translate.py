@@ -50,7 +50,7 @@ SHINES = {'draw_sparks', 'draw_shots', 'draw_player_shots'}     # explosions, en
 # variables of the stages that src/wide.c and src/motion.c look at
 STAGE_PLACES = ('view_matrix cameras camera view_distance far_fade_distance map_parts building_sizes building_hidden '
                 'talk_scene second_battle stage sky_x sky_y '
-                'ground_matrix slCurRpara slScrMatSet').split()
+                'ground_matrix slCurRpara slScrMatSet player paused').split()
 
 
 # ---------------------------------------------------------------- the preprocessor, as much as match/ needs
