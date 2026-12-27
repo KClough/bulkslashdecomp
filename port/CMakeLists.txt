@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(bulkslash C)
+project(bulkslash VERSION 1.0.0 LANGUAGES C)
 
 # The game's C is made from ../match by tools/translate.py into gen/, before the build:
 #   python port/tools/translate.py
@@ -15,7 +15,8 @@ if(NOT SDL3_FOUND)
     include(FetchContent)
     set(SDL_SHARED OFF)
     set(SDL_STATIC ON)
-    FetchContent_Declare(SDL3 URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.20/SDL3-3.2.20.tar.gz)
+    FetchContent_Declare(SDL3 URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.20/SDL3-3.2.20.tar.gz
+        PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/sdl_patch.cmake)
     FetchContent_MakeAvailable(SDL3)
 endif()
 
@@ -47,8 +48,12 @@ if(WIN32)
         set_target_properties(bulkslash PROPERTIES LINK_FLAGS_RELEASE -s)
     endif()
 endif()
+target_compile_definitions(bulkslash PRIVATE BULKSLASH_VERSION="${PROJECT_VERSION}")
 if(UNIX)
     target_link_libraries(bulkslash PRIVATE m)
+    if(NOT APPLE)       # SDL loads what there is of X11, Wayland, PulseAudio and so on by itself: none of them must be there
+        target_link_options(bulkslash PRIVATE -Wl,--as-needed)
+    endif()
 endif()
 if(MSVC)
     target_compile_definitions(bulkslash PRIVATE _CRT_SECURE_NO_WARNINGS)

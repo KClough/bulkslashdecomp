@@ -1,13 +1,13 @@
 # Bulk Slash Decomp and Port
 
-A decomp of **Bulk Slash** (Hudson Soft, 1997, Sega Saturn) into readable C, and a native port (SDL3) that runs on Linux; Windows,
-the Steam Deck and Android are to follow.
+A decomp of **Bulk Slash** (Hudson Soft, 1997, Sega Saturn) into readable C, and a native port (SDL3) for Windows, Linux and the
+Steam Deck.
 
 Unofficial fan project, not affiliated with the rights holders. **No game files are included.** You need your own copy
 of the game.
 
 ## Status
-There is nothing to download yet, only to build. What is left is in [docs/PLAN.md](docs/PLAN.md).
+The port can be played from start to end. How to start it, on each system: [port/README.txt](port/README.txt).
 
 - [x] All 14 of the game's programs build from assembly back to the original, byte for byte (SHA-1 match): the resident
       program and the 13 overlays. Their pictures, maps and sound are taken from your disc as they are
@@ -17,7 +17,8 @@ There is nothing to download yet, only to build. What is left is in [docs/PLAN.m
 - [x] The port: all seven stages from the title to the ending, with sound and films, and modern graphics and sound that are
       off at first (see [docs/PORT.md](docs/PORT.md))
 - [x] It plays the Japanese disc and the English patch, as `.chd`, `.cue`, `.bin` or `.iso`; keys, mouse and pad can be chosen
-- [x] It runs on Linux and Windows; the Windows program was tried under Wine only
+- [x] It runs on Windows 10 and 11 and on Linux (glibc 2.31 or newer) with a Vulkan driver; nothing has to be installed. It
+      wasn't tried on a Steam Deck yet
 
 ## Game Files
 Put your disc image in `gamefiles/`: `.chd`, `.bin` (track 1) or `.iso`. The project is made from the original Japanese disc;

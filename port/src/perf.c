@@ -41,7 +41,7 @@ static void machine(void)
     const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
     const char *cpu = SDL_getenv("PROCESSOR_IDENTIFIER");
 
-    line("Bulk Slash performance log, built %s", __DATE__);
+    line("Bulk Slash " BULKSLASH_VERSION " performance log, built %s", __DATE__);
     line("system %s, processor %s, %d threads, %d MB", SDL_GetPlatform(), cpu ? cpu : "?", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 #ifdef _WIN32
     {

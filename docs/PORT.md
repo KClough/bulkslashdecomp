@@ -10,13 +10,19 @@ python port/tools/translate.py
 cmake -S port -B build/port
 cmake --build build/port --config Release
 ```
-CMake uses an installed SDL3, or fetches 3.2.20. The Windows program is made on Linux with MinGW:
+CMake uses an installed SDL3, or fetches 3.2.20 and changes a line of it (`port/sdl_patch.cmake`): without that, the picture
+can be black when SDL moves things in the card's memory. `-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON` always fetches it. The Windows program is made on Linux with MinGW:
 ```
 cmake -S port -B build/win -DCMAKE_TOOLCHAIN_FILE=port/mingw.cmake
 cmake --build build/win
 ```
 It is a single `bulkslash.exe` without a console window, that needs nothing but a graphics driver with Vulkan. The code is
 meant to build with Visual Studio too, but that wasn't tried.
+
+`python3 port/tools/package.py` makes both downloads in `build/release/`, with `port/README.txt` and the licenses. The Linux
+program is built in Docker in Valve's Steam Runtime 3, with glibc 2.31: one built on a new system doesn't start on an older
+one. SDL is in both programs, and loads what there is of X11, Wayland, PipeWire, PulseAudio and ALSA by itself; the script
+stops if a program needs any library that a player may not have. The version is in `port/CMakeLists.txt`.
 
 ## Running
 `bulkslash DISC.chd` (or .cue, .bin, .iso), Japanese or with the English patch 1.001: the same program plays both. With a

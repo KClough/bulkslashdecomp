@@ -669,7 +669,8 @@ static const char *ask_for_disc(void)
         SDL_Delay(10);
     }
     if (a == 3)
-        fail("Which disc? Name the image of your Bulk Slash disc: bulkslash DISC.chd");
+        fail("No window for choosing a file can be opened here.\n\nPut the image of your Bulk Slash disc (.chd, .cue, .iso or .bin) "
+             "in the folder of this program and start it again.\n\n%s", program_folder() ? program_folder() : "");
     return a == 1 ? SDL_GetPointerProperty(SDL_GetGlobalProperties(), "bulkslash.disc", NULL) : NULL;
 }
 
@@ -716,7 +717,7 @@ static int find_disc(const char *disc)
 
 static void help(void)
 {
-    printf("bulkslash [OPTIONS] [DISC.chd|.cue|.iso|.bin]\n\n"
+    printf("Bulk Slash " BULKSLASH_VERSION "\n\nbulkslash [OPTIONS] [DISC.chd|.cue|.iso|.bin]\n\n"
            "  --original | --modern  everything as on the Saturn, or everything modern; options after it change it further\n"
            "  --size 1280x720        the window's size; --scale N: so many times the Saturn's\n"
            "  --data FOLDER          where saves and settings are, instead of the folder data beside the program\n"
@@ -816,6 +817,7 @@ int main(int count, char **args)
         } else
             disc = a;
     }
+    SDL_SetAppMetadata("Bulk Slash", BULKSLASH_VERSION, "bulkslash");
     if (!SDL_Init(no_window ? 0 : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         fail("SDL can't start: %s", SDL_GetError());
     if (no_window && !SDL_InitSubSystem(SDL_INIT_VIDEO)) {
@@ -827,11 +829,15 @@ int main(int count, char **args)
         char path[2100];
         SDL_snprintf(path, sizeof path, "%slog.txt", folder);
         log_file = SDL_IOFromFile(path, "wb");
-        log_line("Bulk Slash, %s, SDL %d, %d processors, video %s", SDL_GetPlatform(), SDL_GetVersion(), SDL_GetNumLogicalCPUCores(),
+        log_line("Bulk Slash " BULKSLASH_VERSION ", %s, SDL %d, %d processors, video %s", SDL_GetPlatform(), SDL_GetVersion(), SDL_GetNumLogicalCPUCores(),
                  SDL_GetCurrentVideoDriver());
     }
     if (!render_start())
-        fail("This needs a graphics card with Vulkan: %s", SDL_GetError());
+        fail("This needs a graphics card with Vulkan.\n\nA newer driver from the card's maker may help"
+#ifdef __linux__
+             ", or the package of Vulkan drivers (mesa-vulkan-drivers, vulkan-radeon, vulkan-intel, nvidia-utils)"
+#endif
+             ".\n\n%s", SDL_GetError());
     log_line("graphics card found");
     if (!find_disc(disc)) {
         SDL_Quit();
