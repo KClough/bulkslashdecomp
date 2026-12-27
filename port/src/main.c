@@ -191,7 +191,7 @@ static Uint64 due(int blanks)
     const Uint64 now = SDL_GetTicksNS();
 
     next_frame += (Uint64)blanks * 1001000000ull / 60;
-    if (next_frame + 100000000ull < now)                    /* far behind: don't rush after it */
+    if (next_frame + 250000000ull < now)                    /* far behind: don't rush after it */
         next_frame = now;
     return next_frame;
 }
@@ -245,6 +245,8 @@ static void show_at(float part)
 static void show_moving(int blanks)
 {
     static Sint64 off;                      /* how late it is, as a rule */
+    static Uint64 took;                     /* one picture, on average */
+    static int slow;
     static Uint64 clock;                    /* when the picture is seen; steadier than the time render_frame returns */
     const Uint64 length = (Uint64)blanks * 1001000000ull / 60, refresh = refresh_time(), end = due(blanks), start = end - length;
     const int even = (int)((length + refresh / 2) / refresh);   /* so many pictures for each frame, if that comes out */
@@ -252,6 +254,17 @@ static void show_moving(int blanks)
     int i, count = even;
 
     blanks_now = blanks;
+    slow = took > refresh * (slow ? 11 : 13) / 10;
+    if (slow) {                             /* the card can't do as many: each shows things where they are just then */
+        do {
+            const Uint64 from = now;
+            show_at(now <= start ? 0 : now >= end ? 1 : (float)(now - start) / (float)length);
+            now = SDL_GetTicksNS();
+            took = (took * 7 + SDL_min(now - from, length * 4)) / 8;
+        } while (now < end);
+        clock = now;
+        return;
+    }
     if (even && SDL_abs((int)(length - (Uint64)even * refresh)) < (int)(length / 200)) {
         /* The monitor sets the pace then: always as many, unless the time is off by most of a picture */
         const Sint64 late = (Sint64)(now + (Uint64)even * refresh - end);
@@ -262,10 +275,13 @@ static void show_moving(int blanks)
             count++, off += (Sint64)refresh;
         for (i = 1; i <= count; i++)
             show_at((float)i / (float)count);
-        next_frame = (Uint64)((Sint64)end + SDL_clamp((Sint64)(SDL_GetTicksNS() - end), -(Sint64)refresh, (Sint64)refresh) / 8);
+        took = (took * 7 + SDL_min((SDL_GetTicksNS() - now) / (Uint64)count, length * 4)) / 8;
+        now = SDL_GetTicksNS();
+        next_frame = now > end + refresh * 2 ? end : (Uint64)((Sint64)end + SDL_clamp((Sint64)(now - end), -(Sint64)refresh, (Sint64)refresh) / 8);
         return;
     }
     do {
+        const Uint64 from = now;
         clock += refresh;
         if (clock > now + refresh * 4 || clock + refresh * 4 < now)
             clock = now;
@@ -273,7 +289,23 @@ static void show_moving(int blanks)
             clock = (Uint64)((Sint64)clock + (Sint64)(now - clock) / 16);
         show_at(clock <= start ? 0 : clock >= end ? 1 : (float)(clock - start) / (float)length);
         now = SDL_GetTicksNS();
+        took = (took * 7 + SDL_min(now - from, length * 4)) / 8;
     } while (clock + refresh < end);
+}
+
+/* The card is too slow: some frames aren't shown, so that the game keeps its speed */
+static int leave_out(int blanks)
+{
+    enum { MOST = 8 };
+    static int left_out;
+
+    if (hurry || shown < 2 || SDL_GetTicksNS() < next_frame + (Uint64)blanks * 1001000000ull / 60 || left_out == MOST) {
+        left_out = 0;
+        return 0;
+    }
+    left_out++;
+    due(blanks);
+    return 1;
 }
 
 /* The menu stops the game */
@@ -426,6 +458,8 @@ void frame_shown(int blanks)
     if (hurry) {
         if (window)
             render_frame(1);
+    } else if (leave_out(blanks)) {
+        ;
     } else if ((settings.smooth_motion && !motion_cut()) || movie_moves())
         show_moving(blanks);
     else {

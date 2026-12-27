@@ -418,6 +418,10 @@ static void set_size(int w, int h)
         times = 1;
     } else if (settings.resolution > 1) {
         y = lines[settings.resolution];
+        /* what is finer than the monitor smooths the edges already: both together would be 16 dots for one with 4K and 2 x 2 on
+         * a monitor of 1080 lines, which few cards can do */
+        y = SDL_min(y * times, SDL_max(y, h * times));
+        times = 1;
         x = (int)lroundf((float)y * (float)w / (float)h);
     }
     while (times > 1 && (x * times > 16384 || y * times > 16384))

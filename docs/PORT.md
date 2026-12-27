@@ -124,8 +124,11 @@ night mode); "Original preset", or `--original`, turns them off again.
   nearest ones. A second decoder goes ahead of the game's for it (`ahead` in `src/movie.c`); the game's memory stays the same.
 - **Film motion** (`src/between.c`): the films have 15 pictures a second, and in many places every second one is only the one
   before again. This draws what is between them, by looking for what moved where, on a thread of its own. Where a scene changes
-  or a figure would be torn the film's own pictures stay, about one time in four. `tests/between.c` leaves out pictures of a
-  film and compares.
+  or a figure would be torn the film's own pictures stay, for a few pictures on. The drawings were 12 or 8 a second and are
+  shown for one or two of the film's pictures, so `plan()` in `src/movie.c` spaces them evenly. `tests/between.c` leaves out
+  pictures of a film and compares.
+- **A slow card**: it shows fewer pictures, each with things where they are at that time (`show_moving()`), and leaves out frames
+  (`leave_out()`), so the game keeps its speed. Resolution and smooth edges don't multiply beyond what the monitor needs.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
   second dot).

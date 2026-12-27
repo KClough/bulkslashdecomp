@@ -11,6 +11,7 @@ Settings settings;
 
 enum { WIDTH = 320, HEIGHT = 240 };
 static const char *const off_on[] = { "Off", "On" };
+static const char *const film_rates[] = { "Off", "60 FPS", "30 FPS" };
 static const char *const shapes[] = { "4:3", "16:10", "16:9", "21:9", "32:9", "The window's" };
 static const char *const resolutions[] = { "The window's", "Saturn", "480 lines", "720 lines", "1080 lines", "1440 lines",
                                            "4K", "5K", "8K" };
@@ -42,7 +43,7 @@ typedef struct {
 static const Line lines[] = {
     { SCREEN, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, 5, shapes },
     { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
-    { SCREEN, "Resolution", "resolution", "How finely all is drawn", &settings.resolution, 0, 8, resolutions },
+    { SCREEN, "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
     { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
@@ -52,7 +53,7 @@ static const Line lines[] = {
     { SCREEN, "Performance log", "performance_log", "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Smooth films", "smooth_films", "No square dots in the movies, and all of their colors", &settings.smooth_films, 0, 1, off_on },
-    { PICTURE, "Film motion", "film_motion", "Adds pictures: the movies have 15 a second or fewer", &settings.film_motion, 0, 1, off_on },
+    { PICTURE, "Film motion", "film_motion", "Adds pictures: the movies have 15 a second or fewer", &settings.film_motion, 0, 2, film_rates },
     { PICTURE, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
     { PICTURE, "TV colors", "tv_colors", "Deeper, as on a TV of 1997", &settings.tv_colors, 0, 1, off_on },
     { PICTURE, "Scan lines", "scan_lines", "Dark between a TV's lines", &settings.scan_lines, 0, 3, darks },

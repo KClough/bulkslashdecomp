@@ -5,6 +5,7 @@
 #include "memory.h"
 
 enum { BETWEEN_WIDTH = 288, BETWEEN_HEIGHT = 208 };         /* the largest */
+enum { OTHER_SCENE = 1, TORN };
 typedef struct { s16 x, y; } BetweenWay;
 typedef struct {
     const u32 *first, *second;              /* 0x00BBGGRR */

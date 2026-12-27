@@ -31,20 +31,30 @@ static struct {
 
 /* What is shown: other than the game's own picture it has all colors, and can move between two of the film. A second
  * decoder goes ahead for that; the game doesn't know */
+enum { AHEAD = 8 };
+typedef struct {
+    s32 time;                               /* when the film has it */
+    int asked;                              /* way was begun */
+    Between way;                            /* from the one before to this one */
+    u32 dots[BETWEEN_WIDTH * BETWEEN_HEIGHT];
+} Seen;
 static struct {
     Cinepak picture;
-    u32 dots[4][BETWEEN_WIDTH * BETWEEN_HEIGHT];
-    u32 *is, *next, *after, *shown;         /* now; the next two that look different; what was made of them */
-    Between ways[2], *way, *later;          /* from now to next, from next to after */
+    Seen seen[AHEAD];                       /* only those that look different; a ring */
+    int first, count;                       /* first is shown, or what is between it and the next */
+    int before;                             /* how long before it the last one was; 0: not of the same movement */
+    u32 shown[BETWEEN_WIDTH * BETWEEN_HEIGHT];
     SDL_Thread *finds;                      /* what moved, for */
-    Between *sought;                        /* this one; the film doesn't wait for it */
-    int asked[2];                           /* for each of ways: it was begun */
-    int number, found, moves;               /* number: of the part that is decoded next; found: so many of next, after are there */
-    s32 from, to, end, still;               /* when each one's time comes; still: how long a movement can last */
+    Seen *sought;                           /* this one; the film doesn't wait for it */
+    int number, moves, lasts;               /* number: of the part that is decoded next; lasts: a picture, as a rule */
+    int planned, good, smooth;              /* planned: from, to are known. good: so many had something between them. smooth: now */
+    float from, to;                         /* when it goes on to the next */
     u64 clock;                              /* film.clock when the frame began: the sound's thread changes that one */
     float part;                             /* what is in shown */
     int changed, works;
 } ahead;
+
+static Seen *seen(int i) { return &ahead.seen[(ahead.first + i) % AHEAD]; }
 
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 
@@ -73,11 +83,11 @@ static int load(u32 at, u32 size)
     return file_read(film.file, at, film.data, size);
 }
 
-static void stop_finding(Between *way)
+static void stop_finding(void)
 {
-    if (!ahead.finds || way != ahead.sought)
+    if (!ahead.finds)
         return;
-    SDL_SetAtomicInt(&way->stop, 1);
+    SDL_SetAtomicInt(&ahead.sought->way.stop, 1);
     SDL_WaitThread(ahead.finds, NULL);
     ahead.finds = NULL;
     ahead.sought = NULL;
@@ -85,7 +95,7 @@ static void stop_finding(Between *way)
 
 static void close_film(void)
 {
-    stop_finding(ahead.sought);
+    stop_finding();
     cinepak_close(&ahead.picture);
     memset(&ahead, 0, sizeof ahead);
     cinepak_close(&film.picture);
@@ -136,12 +146,7 @@ u32 CPK_CreateStmMovie(u32 setup, u32 stream)
     film.state = OPEN;
     ahead.works = film.picture.width <= BETWEEN_WIDTH && film.picture.height <= BETWEEN_HEIGHT &&
         cinepak_open(&ahead.picture, film.picture.width, film.picture.height);
-    ahead.is = ahead.dots[0];
-    ahead.next = ahead.dots[1];
-    ahead.after = ahead.dots[2];
-    ahead.shown = ahead.dots[3];
-    ahead.way = &ahead.ways[0];
-    ahead.later = &ahead.ways[1];
+    ahead.good = 2;
     ahead.part = -1;
     return 1;
 }
@@ -182,44 +187,81 @@ static void look_for_next(void)
 {
     int i;
 
-    if (ahead.finds && !SDL_GetAtomicInt(&ahead.sought->done))
+    if (ahead.finds && !SDL_GetAtomicInt(&ahead.sought->way.done))
         return;
     SDL_WaitThread(ahead.finds, NULL);
     ahead.finds = NULL;
-    for (i = 0; i < ahead.found; i++) {
-        Between *way = i ? ahead.later : ahead.way;
-        if (ahead.asked[way - ahead.ways])
+    for (i = 1; i < ahead.count; i++) {
+        Seen *s = seen(i);
+        if (s->asked)
             continue;
-        ahead.asked[way - ahead.ways] = 1;
-        way->first = i ? ahead.next : ahead.is;
-        way->second = i ? ahead.after : ahead.next;
-        way->width = film.picture.width;
-        way->height = film.picture.height;
-        SDL_SetAtomicInt(&way->stop, 0);
-        SDL_SetAtomicInt(&way->done, 0);
-        ahead.sought = way;
-        ahead.finds = SDL_CreateThread(find, "film", way);
+        s->asked = 1;
+        s->way.first = seen(i - 1)->dots;
+        s->way.second = s->dots;
+        s->way.width = film.picture.width;
+        s->way.height = film.picture.height;
+        SDL_SetAtomicInt(&s->way.stop, 0);
+        SDL_SetAtomicInt(&s->way.done, 0);
+        ahead.sought = s;
+        ahead.finds = SDL_CreateThread(find, "film", &s->way);
         return;
     }
 }
 
-/* The next one is now, the one after it next */
+/* The two belong to one movement: no other scene, and it didn't stand still */
+static int goes_on(int i)
+{
+    const Seen *s = seen(i);
+
+    return i < ahead.count && s->asked && SDL_GetAtomicInt((SDL_AtomicInt *)&s->way.done) && s->way.apart != OTHER_SCENE &&
+        s->time - seen(i - 1)->time <= ahead.lasts * 2;
+}
+
+/* When the next one is reached. The films were drawn with 12 pictures a second or 8, and brought to 15 by showing some
+ * twice: an even movement has uneven steps. So its time is the middle of those around it; that evens out what comes back
+ * after two or four */
+static void plan(void)
+{
+    const float is = (float)seen(1)->time;
+    const int joined = goes_on(1), ahead1 = joined && goes_on(2), ahead2 = ahead1 && goes_on(3);
+    const float gap = is - (float)seen(0)->time;
+    float to = is;
+
+    if (ahead1) {
+        const float one = ((float)seen(0)->time + (float)seen(2)->time) / 2;
+        to = ahead2 && ahead.before ? (is * 2 + one * 4 + ((float)(seen(0)->time - ahead.before) + (float)seen(3)->time)) / 8 :
+            (is + one) / 2;
+    }
+    if (!joined)                            /* it stood still: it moves only at the end */
+        ahead.from = SDL_max(ahead.to, is - (float)ahead.lasts);
+    else
+        ahead.from = ahead.to;
+    ahead.to = SDL_max(to, ahead.from + (float)ahead.lasts / 4);
+    if (gap > (float)ahead.lasts * 2)
+        ahead.from = SDL_max(ahead.from, ahead.to - (float)ahead.lasts);
+    /* A scene is smooth or it is not: not one after the other */
+    if (!seen(1)->asked || !SDL_GetAtomicInt(&seen(1)->way.done))
+        ahead.smooth = 0;
+    else if (seen(1)->way.apart == OTHER_SCENE) {
+        ahead.smooth = 0;
+        ahead.good = 2;
+        ahead.from = ahead.to = SDL_max(is, ahead.from);
+    } else {
+        ahead.good = seen(1)->way.apart ? 0 : ahead.good + 1;
+        ahead.smooth = ahead.good > 2 && !(ahead.count > 2 && seen(2)->asked && SDL_GetAtomicInt(&seen(2)->way.done) && seen(2)->way.apart == TORN);
+    }
+    ahead.planned = 1;
+}
+
+/* The next one is first */
 static void go_on(void)
 {
-    u32 *was = ahead.is;
-    Between *way = ahead.way;
-
-    stop_finding(way);
-    ahead.asked[way - ahead.ways] = 0;
-    SDL_SetAtomicInt(&way->done, 0);
-    ahead.is = ahead.next;
-    ahead.next = ahead.after;
-    ahead.after = was;
-    ahead.way = ahead.later;
-    ahead.later = way;
-    ahead.from = ahead.to;
-    ahead.to = ahead.end;
-    ahead.found--;
+    ahead.before = goes_on(1) ? seen(1)->time - seen(0)->time : 0;
+    if (ahead.finds && ahead.sought == seen(1))
+        stop_finding();
+    ahead.first = (ahead.first + 1) % AHEAD;
+    ahead.count--;
+    ahead.planned = 0;
     ahead.part = -1;
 }
 
@@ -235,30 +277,33 @@ void movie_begin(void)
         return;
     ahead.clock = film.clock;
     time = now();
-    ahead.moves = settings.film_motion;
-    while (ahead.found && time >= ahead.to)
-        go_on();
-    while (ahead.found < 2) {
+    if (ahead.moves != (settings.film_motion != 0)) {
+        ahead.moves = settings.film_motion != 0;
+        ahead.planned = ahead.smooth = 0;
+        ahead.part = -1;
+        if (ahead.count)
+            ahead.from = ahead.to = (float)seen(0)->time;
+    }
+    while (ahead.count < AHEAD) {
         const Part *p;
-        const u32 *before = ahead.found ? ahead.next : ahead.is;
-        u32 *to = ahead.found ? ahead.after : ahead.next;
+        Seen *s = seen(ahead.count);
         while (ahead.number < film.count && film.parts[ahead.number].time == SOUND)
             ahead.number++;
         if (ahead.number == film.count || (left-- <= 0 && film.parts[ahead.number].time > time))
             break;
         p = &film.parts[ahead.number++];
-        ahead.still = (s32)p->lasts * 3;
+        if (!ahead.lasts)
+            ahead.lasts = SDL_max((int)p->lasts, 1);
         if (!load(p->at, p->size) || !cinepak_decode(&ahead.picture, film.data, p->size))
             continue;
-        if (!ahead.found && p->time <= time) {
-            memcpy(ahead.is, ahead.picture.full, size * 4);
-            ahead.from = p->time;
-            ahead.part = -1;
-        } else if (!ahead.moves || looks_different(before, ahead.picture.full, (int)size)) {
-            memcpy(to, ahead.picture.full, size * 4);
-            *(ahead.found ? &ahead.end : &ahead.to) = p->time;
-            ahead.found++;
-        }
+        if (ahead.count && ahead.moves && !looks_different(seen(ahead.count - 1)->dots, ahead.picture.full, (int)size))
+            continue;
+        memcpy(s->dots, ahead.picture.full, size * 4);
+        s->time = p->time;
+        s->asked = 0;
+        SDL_SetAtomicInt(&s->way.done, 0);
+        if (!ahead.count++)
+            ahead.from = ahead.to = (float)p->time;
     }
     if (ahead.moves)
         look_for_next();
@@ -269,22 +314,44 @@ int movie_moves(void) { return film.state >= OPEN && ahead.works && settings.fil
 /* So many blanks after movie_begin() */
 void movie_at(float blanks)
 {
-    const float time = (float)((double)ahead.clock * film.scale / SCSP_RATE + blanks * film.scale * 1.001 / 60);
-    float from, part = 0;
+    float time, part = 0;
 
-    if (film.state < OPEN || !ahead.works)
+    if (film.state < OPEN || !ahead.works || !ahead.count)
         return;
-    from = (float)SDL_max(ahead.from, ahead.to - ahead.still);      /* it stood still for long: it moves only at the end */
-    if (ahead.found && time > from)
-        part = time >= (float)ahead.to ? 1 : ahead.moves && SDL_GetAtomicInt(&ahead.way->done) ? (time - from) / ((float)ahead.to - from) : 0;
+    if (ahead.moves) {
+        /* 60 or 30 a second. A picture later than the film has it: half of that because a movement now ends when its picture
+         * comes, not only begins to be seen; and the sound is heard a little later than it is made */
+        const int step = settings.film_motion == 2 ? 2 : 1;
+        const int blank = (int)((double)ahead.clock * 60 / (SCSP_RATE * 1.001) + blanks + 0.05);
+        time = (float)((double)(blank / step * step) * 1.001 / 60 * film.scale) - (float)ahead.lasts;
+    } else
+        time = (float)((double)ahead.clock * film.scale / SCSP_RATE);
+    while (ahead.count > 1) {
+        if (!ahead.moves) {
+            if (time < (float)seen(1)->time)
+                break;
+        } else {
+            if (!ahead.planned && time < (float)seen(1)->time - (float)ahead.lasts * 2)
+                break;                      /* there is time: the next ones may still be found */
+            if (!ahead.planned)
+                plan();
+            if (time < ahead.to)
+                break;
+        }
+        go_on();
+    }
+    if (ahead.count > 1 && ahead.planned && ahead.to > ahead.from && time > ahead.from)
+        part = (time - ahead.from) / (ahead.to - ahead.from);
+    if (!ahead.smooth && part > 0)
+        part = part < 0.5f ? 0 : 1;
     if (part == ahead.part)
         return;
     ahead.part = part;
     ahead.changed = 1;
     if (part > 0 && part < 1)
-        between_make(ahead.way, part, ahead.shown);
+        between_make(&seen(1)->way, part, ahead.shown);
     else
-        memcpy(ahead.shown, part >= 1 ? ahead.next : ahead.is, sizeof ahead.dots[0]);
+        memcpy(ahead.shown, seen(part >= 1)->dots, sizeof ahead.shown);
 }
 
 /* 0x00BBGGRR; NULL: nothing to show, or the player wants the game's own */

@@ -369,7 +369,7 @@ void between_find(Between *to, const u32 *a, const u32 *b, int w, int h)
             bad += off[from][i] > 24;
         }
     }
-    to->apart = sum > 12L * 2 * w * h || (sum > 5L * 2 * w * h && other_light() > 40);
+    to->apart = sum > 12L * 2 * w * h || (sum > 5L * 2 * w * h && other_light() > 40) ? OTHER_SCENE : 0;
     if (to->apart)
         return;
     all = most_go(0);
@@ -414,5 +414,5 @@ void between_find(Between *to, const u32 *a, const u32 *b, int w, int h)
     calm(to, 2);
     calm(to, 1);
     calm(to, 1);
-    to->apart = lost(to, all) > w * h / LOST;
+    to->apart = lost(to, all) > w * h / LOST ? TORN : 0;
 }
