@@ -4,8 +4,8 @@
 #include "input.h"
 #include "phone.h"
 
-const Settings as_on_the_saturn = { .sampling = 1, .vsync = 1, .auto_resolution = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .auto_resolution = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+const Settings as_on_the_saturn = { .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
                           .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -65,6 +65,9 @@ static const Line lines[] = {
     { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
     { SCREEN, "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
     { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
+#if PHONE
+    { NOWHERE, "GPU at full speed", "full_speed", "", &settings.full_speed, 0, 1, off_on },
+#endif
     { SCREEN, "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
     { SCREEN, "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
@@ -133,12 +136,15 @@ static SDL_Renderer *pen;
 static char drivers[DRIVERS][DRIVER_NAME];
 static int driver_count;
 enum { INSTALL, OWN, INSTALLED };
-#define OTHER_DISC (INSTALLED + driver_count)
+#define FULL_SPEED (INSTALLED + driver_count)
+#define OTHER_DISC (FULL_SPEED + 1)
 
 static void press_phone(void)
 {
     if (line == INSTALL)
         phone_driver_install();
+    else if (line == FULL_SPEED)
+        settings.full_speed ^= 1;
     else if (line == OTHER_DISC) {
         if (sure == line) {
             phone_forget_disc();
@@ -155,6 +161,8 @@ static const char *phone_row(int row)
 
     if (row == INSTALL)
         return "Install a driver...";
+    if (row == FULL_SPEED)
+        return settings.full_speed ? "GPU at full speed: On" : "GPU at full speed: Off";
     if (row == OTHER_DISC)
         return sure == row ? "Another disc: press again" : "Choose another disc";
     SDL_snprintf(text, sizeof text, "%s %.27s", !strcmp(phone_driver(), row == OWN ? "" : drivers[row - INSTALLED]) ? "*" : " ",
@@ -164,6 +172,8 @@ static const char *phone_row(int row)
 
 static const char *phone_help(int row)
 {
+    if (row == FULL_SPEED)
+        return "In stages that need it. Off: saves power. Adreno only";
     if (phone_driver_said() && row != OTHER_DISC)
         return phone_driver_said();
     return row == INSTALL ? "For Adreno: Turnip, a .zip as it comes or a .so" : row == OTHER_DISC ?
@@ -435,6 +445,7 @@ static void preset(const Settings *s)
     settings.weapon = was.weapon;
     settings.strong_shots = was.strong_shots;
     settings.full_screen = was.full_screen;
+    settings.full_speed = was.full_speed;
     settings.show_fps = was.show_fps;
     settings.performance_log = was.performance_log;
     settings.window_width = was.window_width;

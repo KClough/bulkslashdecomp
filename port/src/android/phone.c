@@ -1,6 +1,8 @@
 /* Android: see phone.h. The Java side is android/app/src/main/java. The drivers' part is as in Orta Recomp */
 #include <jni.h>
+#include <stdio.h>
 #include <string.h>
+#include <adrenotools/driver.h>
 #include "../phone.h"
 #include "../main.h"
 #include "gpu_driver.h"
@@ -9,6 +11,8 @@
 void PDO_SetAndroidVulkanLibrary(void *handle);
 bool PDO_SetGPUVulkanPipelineCache(SDL_GPUDevice *device, const void *data, size_t size);
 size_t PDO_GetGPUVulkanPipelineCacheData(SDL_GPUDevice *device, void *data, size_t size);
+bool PDO_GPUVulkanTime(SDL_GPUDevice *device, SDL_GPUCommandBuffer *commands, int which, bool end);
+float PDO_GPUVulkanTimeTaken(SDL_GPUDevice *device, int which);
 
 /* A static method of the activity with a text or none, that gives one back. 0: it can't be called */
 static int ask_java(const char *method, const char *arg, char *answer, size_t size)
@@ -134,10 +138,14 @@ static void SDLCALL driver_picked(void *unused, const char *const *files, int fi
 }
 
 static char card[200];
+static bool SDLCALL leaves(void *unused, SDL_Event *e);
 
 const char *phone_card(const char *name)
 {
     SDL_strlcpy(card, name, sizeof card);
+    if (SDL_strcasestr(card, "adreno") || SDL_strcasestr(card, "turnip"))
+        adrenotools_set_turbo(false);       /* the last run may have ended without */
+    SDL_AddEventWatch(leaves, NULL);
     return card;
 }
 
@@ -238,6 +246,86 @@ void phone_driver_works(void)
     if (tried)
         gpu_driver_guard_end(trying);
     tried = 0;
+}
+
+/* ---- how fast the card is ---- */
+
+static int full_speed;
+
+int phone_at_full_speed(void) { return full_speed; }
+
+int phone_full_speed(int on)
+{
+    if (on == full_speed || (!SDL_strcasestr(card, "adreno") && !SDL_strcasestr(card, "turnip")))
+        return 0;
+    full_speed = on;
+    adrenotools_set_turbo(on);
+    log_line("GPU at full speed: %s", on ? "asked for" : "no more");
+    return 1;
+}
+
+/* It isn't to stay so when the app isn't seen: this comes at once, also while the game stands still */
+static bool SDLCALL leaves(void *unused, SDL_Event *e)
+{
+    (void)unused;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_TERMINATING)
+        phone_full_speed(0);
+    return true;
+}
+
+enum { TIMES_KEPT = 8 };
+static double chip_sum;
+static float chip_most;
+static int chip_count;
+
+void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int end)
+{
+    static int now, asked[TIMES_KEPT], off;
+
+    if (off)
+        return;
+    if (end) {
+        PDO_GPUVulkanTime(gpu, commands, now, true);
+        asked[now] = 1;
+        now = (now + 1) % TIMES_KEPT;
+        return;
+    }
+    if (asked[now]) {                       /* it was some pictures ago: done long since */
+        const float ms = PDO_GPUVulkanTimeTaken(gpu, now);
+        if (ms >= 0) {
+            chip_sum += ms;
+            chip_count++;
+            chip_most = SDL_max(chip_most, ms);
+            pace_chip(ms);
+        }
+    }
+    off = !PDO_GPUVulkanTime(gpu, commands, now, false);
+}
+
+/* A number from a file of the system; -1: it doesn't tell */
+static int number_in(const char *name)
+{
+    char path[200];
+    FILE *f;
+    long n;
+
+    SDL_snprintf(path, sizeof path, "/sys/class/kgsl/kgsl-3d0/%s", name);
+    f = fopen(path, "r");
+    if (!f || fscanf(f, "%ld", &n) != 1)
+        n = -1;
+    if (f)
+        fclose(f);
+    return (int)n;
+}
+
+void phone_say(char *text, size_t size)
+{
+    SDL_snprintf(text, size, "chip %.2f/%.2f, full speed %s, MHz %d of %d, busy %d, degrees %d", chip_count ? chip_sum / chip_count : 0,
+                 chip_most, full_speed ? "asked for" : "no", number_in("clock_mhz"), number_in("max_clock_mhz"),
+                 number_in("gpu_busy_percentage"), number_in("temp"));
+    chip_sum = 0;
+    chip_most = 0;
+    chip_count = 0;
 }
 
 /* ---- what the driver made of the shaders: it takes long, and most phones don't keep it ---- */

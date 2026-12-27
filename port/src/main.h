@@ -17,6 +17,7 @@ typedef struct {
     int far_objects;                /* the same, for what stands around */
     int vsync;                      /* 0: a picture is shown when it is ready, see render_waits() */
     int full_screen;
+    int full_speed;                 /* a phone's card may be asked not to save power: phone_full_speed() */
     int show_fps;                   /* pictures shown in a second, in a corner */
     int smooth_textures;
     int smooth_mesh;                /* half transparent where VDP1 draws every second dot */
@@ -86,6 +87,7 @@ void perf_pause(void);
 void pace_begin(SDL_GPUDevice *device);
 void pace_end(void);
 void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown);
+void pace_chip(float ms);
 int pace_turns(Uint64 refresh);
 float pace_ease(void);
 int pace_stage(void);

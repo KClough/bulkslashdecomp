@@ -101,6 +101,12 @@ def android_sources():
     folder = os.path.join(OUT, "android")
     os.makedirs(folder, exist_ok=True)
     source = os.path.join(folder, ANDROID_SDL)
+    patches = os.path.join(ROOT, "port", "android", "sdl")
+    names = sorted(os.listdir(patches))
+    with_them = hashlib.sha256(b"".join(open(os.path.join(patches, n), "rb").read() for n in names)).hexdigest()
+    stamp = os.path.join(source, "bulkslash-changes")
+    if os.path.isdir(source) and not (os.path.exists(stamp) and open(stamp).read() == with_them):
+        shutil.rmtree(source)               # its changes were others
     if not os.path.isdir(source):
         data = urllib.request.urlopen(f"https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/{ANDROID_SDL}.tar.gz").read()
         if hashlib.sha256(data).hexdigest() != ANDROID_SDL_SHA:
@@ -112,11 +118,12 @@ def android_sources():
         fresh = os.path.join(folder, "new", ANDROID_SDL)
         # git would leave out what is ignored by the repository around it: it mustn't find one
         alone = dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.join(folder, "new"))
-        patches = os.path.join(ROOT, "port", "android", "sdl")
-        for name in sorted(os.listdir(patches)):
+        for name in names:
             if subprocess.run(["git", "apply", os.path.join(patches, name)], cwd=fresh, env=alone).returncode:
                 sys.exit(f"error: {name} doesn't fit")
         run("cmake", "-DSDL_FOLDER=" + fresh, "-P", os.path.join(ROOT, "port", "sdl_patch.cmake"))
+        with open(os.path.join(fresh, "bulkslash-changes"), "w") as f:
+            f.write(with_them)
         os.rename(fresh, source)
     tools = os.path.join(folder, "libadrenotools")
     if not os.path.isdir(tools):

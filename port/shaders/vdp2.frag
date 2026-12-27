@@ -184,6 +184,60 @@ vec2 mosaic(uint bit, vec2 p)
 }
 
 struct Layer { vec3 color; uint priority; float ratio; bool mixes; bool offset; bool second; float cover; float scene; vec3 shine; float water; };
+#ifdef LEAN
+/* The four in front as four variables of four words: a phone's card keeps an array of whole layers in slow memory. What only
+ * the sprites or the turning screen have is kept once; the last three bits of a priority tell which it was */
+struct Small { vec3 color; uint bits; };    /* priority + 1 from bit 16 on, 0: none; the ratio from bit 8; flags */
+Small small_0 = Small(vec3(0), 0u), small_1 = Small(vec3(0), 0u), small_2 = Small(vec3(0), 0u), small_3 = Small(vec3(0), 0u);
+float sprite_cover = 1.0, turning_water = 0.0;
+vec3 sprite_shine = vec3(0);
+
+void add(Layer l)
+{
+    Small n = Small(l.color, (l.priority + 1u) << 16 | uint(l.ratio * 32.0) << 8 | (l.mixes ? 1u : 0u) | (l.offset ? 2u : 0u) |
+                    (l.second ? 4u : 0u) | (l.scene > 0.5 ? 8u : 0u));
+    uint p = n.bits >> 16;
+    if ((l.priority & 7u) == 7u) {
+        sprite_cover = l.cover;
+        sprite_shine = l.shine;
+    } else if ((l.priority & 7u) == 5u)
+        turning_water = l.water;
+    if (p <= small_3.bits >> 16)
+        return;
+    if (p <= small_2.bits >> 16) {
+        small_3 = n;
+        return;
+    }
+    small_3 = small_2;
+    if (p <= small_1.bits >> 16) {
+        small_2 = n;
+        return;
+    }
+    small_2 = small_1;
+    if (p <= small_0.bits >> 16) {
+        small_1 = n;
+        return;
+    }
+    small_1 = small_0;
+    small_0 = n;
+}
+
+Layer whole_of(Small n)
+{
+    Layer l;
+    l.color = n.color;
+    l.priority = (n.bits >> 16) - 1u;
+    l.ratio = float(n.bits >> 8 & 63u) / 32.0;
+    l.mixes = (n.bits & 1u) != 0u;
+    l.offset = (n.bits & 2u) != 0u;
+    l.second = (n.bits & 4u) != 0u;
+    l.scene = (n.bits & 8u) != 0u ? 1.0 : 0.0;
+    l.cover = (l.priority & 7u) == 7u ? sprite_cover : 1.0;
+    l.shine = (l.priority & 7u) == 7u ? sprite_shine : vec3(0);
+    l.water = (l.priority & 7u) == 5u ? turning_water : 0.0;
+    return l;
+}
+#else
 Layer best[4];
 int count = 0;
 
@@ -199,6 +253,7 @@ void add(Layer l)
     if (count < 4)
         count++;
 }
+#endif
 
 Dot turning_dot(ivec2 whole, uint number, uint character, out bool front);
 
@@ -667,6 +722,37 @@ void main()
     vec4 scene = vec4(0), world = vec4(0);
     float left = 1.0, world_left = 1.0;
     bool by_second = (calc & 0x200u) != 0u, sum = (calc & 0x100u) != 0u;
+#ifdef LEAN
+    for (int i = 0; i < 4 && small_0.bits != 0u && max(left, world_left) > 0.001; i++) {
+        Layer here = whole_of(small_0), next = whole_of(small_1);
+        bool is_next = small_1.bits != 0u, is_third = small_2.bits != 0u;
+        vec3 third = small_2.color;
+        small_0 = small_1;
+        small_1 = small_2;
+        small_2 = small_3;
+        small_3.bits = 0u;
+        vec3 c = here.color;
+        vec4 s = vec4(here.shine, here.scene);
+        if (here.mixes && is_next) {
+            vec3 under = next.color;
+            if ((calc & 0x400u) != 0u && next.mixes && is_third)
+                under = mix(under, third, 0.5);
+            float r = by_second ? next.ratio : here.ratio;
+            c = sum ? min(c + under, vec3(1)) : mix(c, under, r);
+            s = mix(s, vec4(next.shine, next.scene), sum ? 0.5 : r);
+        }
+        c = offset_color(c, here.offset, here.second);
+        if (shade && here.priority < shade_from)
+            c *= 0.5;
+        if (here.scene > 0.5) {
+            world += vec4(c, here.water) * world_left * here.cover;
+            world_left *= 1.0 - here.cover;
+        }
+        color += c * left * here.cover;
+        scene += s * left * here.cover;
+        left *= 1.0 - here.cover;
+    }
+#else
     for (int i = 0; i < count && max(left, world_left) > 0.001; i++) {
         vec3 c = best[i].color;
         vec4 s = vec4(best[i].shine, best[i].scene);
@@ -689,6 +775,7 @@ void main()
         scene += s * left * best[i].cover;
         left *= 1.0 - best[i].cover;
     }
+#endif
     color_out = vec4(color, 1);
     scene_out = scene;
     world_out = world;

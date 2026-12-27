@@ -1,6 +1,7 @@
 /* Performance log: where the time goes, in performance.txt beside the settings, for finding out what is slow. It has the
  * machine's parts, the settings and times, but no names of folders or people. */
 #include "main.h"
+#include "phone.h"
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -175,6 +176,10 @@ void perf_frame(int blanks)
     line("%8.1f s  stage %d, %.1f frames and %.1f pictures a second, %d x %d, %d polygons", (double)now / 1e9, stage_number + 1,
          frames / seconds, pictures / seconds, shown_width, shown_height, quads_most);
     line("          %s", text);
+#if PHONE
+    phone_say(text, sizeof text);
+    line("            %s", text);
+#endif
     if (gap_count)
         line("            between pictures: half %.2f, 99%% %.2f, longest %.2f", gaps[gap_count / 2], gaps[gap_count * 99 / 100],
              gaps[gap_count - 1]);

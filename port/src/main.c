@@ -488,6 +488,8 @@ void frame_shown(int blanks)
         show_moving(blanks);
     else {
         render_frame(1);
+        if (stage_number >= 0)
+            pace_turns(2 * 1001000000ull / 60);     /* a picture has all of a frame's time */
         wait_until(due(blanks));
     }
     sound_wait();

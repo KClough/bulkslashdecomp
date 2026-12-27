@@ -11,7 +11,12 @@ uint vdp1_8(uint at) { return vdp1[at >> 2 & 0x1FFFFu] >> ((at & 3u) * 8u) & 255
 uint vdp2_16(uint at) { return half_of(vdp2[at >> 2 & 0x1FFFFu], at); }
 uint vdp2_8(uint at) { return vdp2[at >> 2 & 0x1FFFFu] >> ((at & 3u) * 8u) & 255u; }
 uint vdp2_32(uint at) { return vdp2_16(at) << 16 | vdp2_16(at + 2u); }
+#ifdef LEAN                                 /* where a phone's card reads them much faster: some dots need a hundred of them */
+layout(std140, set = 3, binding = 1) uniform Registers { uvec4 registers[36]; };
+uint reg(uint at) { return registers[at >> 3][at >> 1 & 3u]; }
+#else
 uint reg(uint at) { return rest[2048u + (at >> 1)]; }
+#endif
 
 vec3 rgb555(uint c) { return vec3(float(c & 31u), float(c >> 5 & 31u), float(c >> 10 & 31u)) / 31.0; }
 vec3 color_of(uint number) { uint c = rest[number & 2047u];

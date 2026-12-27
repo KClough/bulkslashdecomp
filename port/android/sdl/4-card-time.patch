@@ -1,0 +1,70 @@
+--- a/src/gpu/vulkan/SDL_gpu_vulkan_vkfuncs.h
++++ b/src/gpu/vulkan/SDL_gpu_vulkan_vkfuncs.h
+@@ -163,6 +163,10 @@
+ VULKAN_DEVICE_FUNCTION(vkUnmapMemory)
+ VULKAN_DEVICE_FUNCTION(vkUpdateDescriptorSets)
+ VULKAN_DEVICE_FUNCTION(vkWaitForFences)
++VULKAN_DEVICE_FUNCTION(vkCreateQueryPool)
++VULKAN_DEVICE_FUNCTION(vkCmdResetQueryPool)
++VULKAN_DEVICE_FUNCTION(vkCmdWriteTimestamp)
++VULKAN_DEVICE_FUNCTION(vkGetQueryPoolResults)
+ 
+ // VK_KHR_swapchain
+ VULKAN_DEVICE_FUNCTION(vkAcquireNextImageKHR)
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -6407,6 +6407,54 @@
+     return n;
+ }
+ 
++/* Bulk Slash (port/android/sdl/4): the graphics card's own clock at two
++ * places of a command buffer, outside of passes, for 16 pictures in turn. */
++extern SDL_DECLSPEC bool SDLCALL PDO_GPUVulkanTime(SDL_GPUDevice *device, SDL_GPUCommandBuffer *commands, int which, bool end);
++extern SDL_DECLSPEC float SDLCALL PDO_GPUVulkanTimeTaken(SDL_GPUDevice *device, int which);
++static VkQueryPool pdo_times;
++
++bool PDO_GPUVulkanTime(SDL_GPUDevice *device, SDL_GPUCommandBuffer *commands, int which, bool end)
++{
++    VulkanRenderer *renderer = (VulkanRenderer *)device->driverData;
++    VkCommandBuffer buffer = ((VulkanCommandBuffer *)commands)->commandBuffer;
++    Uint32 first = (Uint32)(which & 15) * 2;
++
++    if (pdo_times == VK_NULL_HANDLE) {
++        VkQueryPoolCreateInfo info;
++        if (renderer->physicalDeviceProperties.properties.limits.timestampPeriod <= 0 ||
++            !renderer->physicalDeviceProperties.properties.limits.timestampComputeAndGraphics) {
++            return false;
++        }
++        SDL_zero(info);
++        info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
++        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
++        info.queryCount = 32;
++        if (renderer->vkCreateQueryPool(renderer->logicalDevice, &info, NULL, &pdo_times) != VK_SUCCESS) {
++            pdo_times = VK_NULL_HANDLE;
++            return false;
++        }
++    }
++    if (!end) {
++        renderer->vkCmdResetQueryPool(buffer, pdo_times, first, 2);
++    }
++    renderer->vkCmdWriteTimestamp(buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pdo_times, first + (end ? 1 : 0));
++    return true;
++}
++
++/* Milliseconds between the two; -1: not known yet */
++float PDO_GPUVulkanTimeTaken(SDL_GPUDevice *device, int which)
++{
++    VulkanRenderer *renderer = (VulkanRenderer *)device->driverData;
++    Uint64 at[2];
++
++    if (pdo_times == VK_NULL_HANDLE ||
++        renderer->vkGetQueryPoolResults(renderer->logicalDevice, pdo_times, (Uint32)(which & 15) * 2, 2, sizeof(at), at,
++                                        sizeof(at[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS || at[1] < at[0]) {
++        return -1.0f;
++    }
++    return (float)((double)(at[1] - at[0]) * renderer->physicalDeviceProperties.properties.limits.timestampPeriod / 1e6);
++}
++
+ static SDL_GPUGraphicsPipeline *VULKAN_CreateGraphicsPipeline(
+     SDL_GPURenderer *driverData,
+     const SDL_GPUGraphicsPipelineCreateInfo *createinfo)

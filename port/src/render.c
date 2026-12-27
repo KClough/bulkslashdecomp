@@ -106,7 +106,7 @@ static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count, int lean)
     SDL_GPUVertexBufferDescription one = { 0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
     SDL_GPUGraphicsPipelineCreateInfo info;
     SDL_GPUColorTargetDescription to[4];
-    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = lean ? SHADER(quad_lean_frag, 1, 0, 3, 1) : SHADER(quad_frag, 1, 0, 3, 1);
+    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = lean ? SHADER(quad_lean_frag, 1, 0, 3, 2) : SHADER(quad_frag, 1, 0, 3, 1);
     SDL_GPUGraphicsPipeline *made;
     int i;
 
@@ -217,8 +217,8 @@ typedef struct {
 #define VDP2 vdp2_frag
 #endif
 static const Job jobs[] = {             /* those that take longest first */
-    SCREEN(screen_pipeline[0], VDP2, 2, 3, 1, output_format, 1),
-    SCREEN(screen_pipeline[1], VDP2, 2, 3, 1, output_format, 3),
+    SCREEN(screen_pipeline[0], VDP2, 2, 3, 1 + PHONE, output_format, 1),
+    SCREEN(screen_pipeline[1], VDP2, 2, 3, 1 + PHONE, output_format, 3),
     QUADS(quad_pipeline[0], 2, 0, PHONE), QUADS(quad_pipeline[1], 3, 0, PHONE), QUADS(quad_pipeline[2], 4, 0, PHONE),
     QUADS(shadow_pipeline[0], 2, 1, PHONE), QUADS(shadow_pipeline[1], 3, 1, PHONE), QUADS(shadow_pipeline[2], 4, 1, PHONE),
 #if PHONE
@@ -283,6 +283,9 @@ static void try_out(const Job *job)
     }
     SDL_PushGPUVertexUniformData(commands, 0, nothing, sizeof nothing);
     SDL_PushGPUFragmentUniformData(commands, 0, nothing, sizeof nothing);
+#if PHONE
+    SDL_PushGPUFragmentUniformData(commands, 1, nothing, sizeof nothing);
+#endif
     pass = SDL_BeginGPURenderPass(commands, to, (Uint32)job->count, NULL);
     SDL_BindGPUGraphicsPipeline(pass, *job->to);
     SDL_SetGPUScissor(pass, &nowhere);
@@ -892,6 +895,9 @@ static void send_all(SDL_GPUCommandBuffer *commands)
             vertex_buffer = buffer((Uint32)buffer_room * sizeof(Vertex), SDL_GPU_BUFFERUSAGE_VERTEX);
         }
     }
+#if PHONE
+    SDL_PushGPUFragmentUniformData(commands, 1, rest + 2048, 0x90 * 4);
+#endif
     pass = SDL_BeginGPUCopyPass(commands);
     if (fresh) {
         send(pass, upload, 0, vdp1_buffer, VRAM);
@@ -1506,6 +1512,9 @@ void render_frame(float to_now)
         part = motion_cut() ? 1 : to_now;
         make_vertices();
     }
+#if PHONE
+    phone_time(gpu, commands, 0);
+#endif
     send_all(commands);
     fresh = 0;
     if (menu_shown())
@@ -1514,6 +1523,9 @@ void render_frame(float to_now)
         count_picture(commands);
     draw_all(commands);
     finish(commands);
+#if PHONE
+    phone_time(gpu, commands, 1);
+#endif
     perf_add(TIME_PICTURE, from);
     if (own) {
         given = SDL_GetTicksNS();

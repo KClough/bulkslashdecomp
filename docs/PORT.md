@@ -29,6 +29,11 @@ and `ANDROID_HOME` with NDK 28.2.13676358 and CMake 3.31.6. It fetches SDL and l
 the changes in `port/android/sdl` into SDL and starts Gradle. Run `translate.py` first. Without `port/android/keystore.properties`
 it makes the test app (`….bulkslash.test`, with a key of this computer: one from another computer can't replace it). It is SDL
 3.4.16 there, not 3.2.20: with 3.2 the game can't go on once Android took its window away.
+- `pace.c` uses the graphics chip's own clock there (`port/android/sdl/4-card-time.patch`): on Android the chip's work may also
+  wait for the display to give a picture back, which fences can't tell from a slow chip. "chip" in performance.txt is that clock,
+  "card" the fences. In stages that need it Adreno chips are asked for full speed ("GPU at full speed", F1, Android).
+- A check inside the stages needs `--keys` that go through the briefing (`a` every 40 frames from 700 on); the test's
+  output then says "starts stage". Without it nothing but menus was compared.
 - `port/src/android/phone.c` with `phone.h`: the disc, the drivers, the shaders' cache. `PHONE` is 1 only there.
 - The disc is copied into the app (`DiscFiles.java`): Android gives an address for a file, and a .cue couldn't find its .bin.
 - A driver is loaded before the graphics card is looked for, with libadrenotools. The file `gpu_driver_trying` lies there until 120
