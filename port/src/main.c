@@ -223,7 +223,6 @@ static void show_at(float part)
     static Uint64 tick;
     const Uint64 refresh = refresh_time() * (Uint64)turns;
     Uint64 now;
-    int i;
 
 #ifdef PILOT
     if (say_pictures)
@@ -231,13 +230,13 @@ static void show_at(float part)
 #endif
     movie_at(part * (float)blanks_now);
     render_frame(part);
-    for (i = 1; i < turns; i++)
-        render_stay();
+    if (turns == 2)                         /* the monitor keeps the pace. For more turns the clock does: the card would wait for */
+        render_stay();                      /* all of them before it begins with the next picture, and show far fewer */
     now = SDL_GetTicksNS();
     tick += refresh;
     if (tick > now + refresh * 2 || tick + refresh * 4 < now)      /* a little late: it catches up */
         tick = now;
-    else if (now + refresh / 4 < tick)
+    else if (now + (turns > 2 ? 0 : refresh / 4) < tick)
         wait_until(tick);
     else
         tick = (Uint64)((Sint64)tick + (Sint64)(now - tick) / 16);
@@ -336,7 +335,7 @@ static void menu(void)
     sound_pause(0);
     next_frame = SDL_GetTicksNS();
     was_menu = 1;
-    pace_rest();
+    pace_rest(1);
     perf_on();
     perf_pause();
     if (menu_quits()) {

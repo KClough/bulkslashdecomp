@@ -500,7 +500,7 @@ static void set_size(int w, int h)
     if (made_count == PICTURES) {
         made_count = 0;
         take(&made);
-        pace_rest();                        /* what the card took until now was for the old ones */
+        pace_rest(0);                       /* what the card took until now was for the old ones */
     }
 }
 

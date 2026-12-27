@@ -27,7 +27,8 @@ static float recent[RECENT];            /* the last ones since the last change *
 static int recent_count, skip;
 static int turns = 1, tries, trying;    /* how often it tried to go back to fewer; it does now */
 static float ease = 1;                  /* so many of the lines that the settings say */
-static Uint64 changed, patience, wait;  /* patience: before more lines; wait: before fewer turns */
+static int probing;                     /* it draws more lines than what it took said for sure */
+static Uint64 changed, patience, wait, settle = SECOND / 2;  /* patience: before more lines; wait: before fewer turns */
 
 static void drop(SDL_GPUFence *fence)
 {
@@ -120,10 +121,11 @@ static void change(int leave_out)
     changed = SDL_GetTicksNS();
     recent_count = 0;
     skip = leave_out;
+    settle = SECOND / 2;
 }
 
-/* The menu was open: it is drawn less often, and the card was slow meanwhile */
-void pace_rest(void)
+/* The pictures are of another size now, or the menu was open: it is drawn less often, and the card was slow meanwhile */
+void pace_rest(int menu)
 {
     if (!thread)
         return;
@@ -131,6 +133,8 @@ void pace_rest(void)
     took_count = 0;
     SDL_UnlockMutex(lock);
     change(24);
+    if (menu)
+        settle = SECOND * 3 / 2;            /* it takes a while to get faster */
 }
 
 /* Another size is asked for: what was measured is of no use */
@@ -198,13 +202,14 @@ int pace_turns(Uint64 refresh)
     card = usual();
     /* The card saves power where it can: it gets slower until a picture takes nearly as long as it may. So that says nothing.
      * Only when it takes too long for half a second, and the card doesn't get faster, it can't do as many */
-    sure = now - changed > SECOND / 2 || card > budget * (float)turns * 2.2f;
+    sure = now - changed > settle || card > budget * (float)turns * 2.2f;
     ease = settings.auto_resolution ? SDL_clamp(ease, least, 1.0f) : 1;
     if (!sure)
         ;
     else if (settings.auto_resolution && card + 0.2f > budget && ease > least) {
         ease = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
         patience = SDL_min(SDL_max(patience * 2, 4 * SECOND), 60 * SECOND);
+        probing = 0;
         change(4);
     } else if (turns < MOST_TURNS && card + 0.2f > budget * (float)turns) {
         turns++;
@@ -218,9 +223,16 @@ int pace_turns(Uint64 refresh)
         trying = 1;
         tries = SDL_min(tries + 1, 5);
         change(48);
-    } else if (turns == 1 && ease < 1 && card < budget * 0.6f && now - changed > SDL_max(patience, 4 * SECOND)) {
-        ease = SDL_min(ease * SDL_min(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.25f), 1.0f);
+    } else if (turns == 1 && ease < 1 && card < budget * 0.78f && now - changed > SDL_max(patience, 4 * SECOND)) {
+        /* The same with the lines: a card that could draw more slows down until it is busy for about 7 parts of 10. So a few
+         * more are tried, until it takes longer in earnest */
+        const float by = SDL_clamp(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.1f, 1.25f);
+        ease = SDL_min(ceilf(ease * by * 64) / 64, 1.0f);
+        probing = 1;
         change(4);
+    } else if (probing && now - changed > 20 * SECOND) {
+        patience /= 2;                      /* it can do as many */
+        probing = 0;
     }
     return turns;
 }

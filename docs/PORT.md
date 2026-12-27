@@ -131,10 +131,11 @@ night mode); "Original preset", or `--original`, turns them off again.
   is drawn smaller around the middle (`zoomed_out()` in `src/wide.c`), the panels, texts and portraits stay as they are (`hud`).
 - **An even pace** (`src/pace.c`): a thread takes the time the card needs for each picture. When that is longer than one turn of
   the monitor, "Auto resolution" (on at first) draws fewer lines, never fewer than the window has. If that isn't enough each
-  picture stays for two turns or more, always as many.
+  picture stays for two turns or more, always as many: for two the monitor keeps the pace (`render_stay()`), for more a clock does,
+  because the card would do nothing while a picture is shown again and again.
   A card with little to do runs slower to save power, so what it takes then says little: now and then fewer turns are tried, less
   often each time that fails; and only a card that is late for half a second has too much to do. After the menu it starts to measure
-  anew. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
+  anew. In the same way a few more lines are tried now and then, until the card takes longer in earnest. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
 - **A slow card**: it shows fewer pictures, each with things where they are at that time (`show_moving()`), and leaves out frames
   (`leave_out()`), so the game keeps its speed. Resolution and smooth edges don't multiply beyond what the monitor needs.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew

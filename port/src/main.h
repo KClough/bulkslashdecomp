@@ -88,7 +88,7 @@ void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown);
 int pace_turns(Uint64 refresh);
 float pace_ease(void);
 void pace_forget(void);
-void pace_rest(void);
+void pace_rest(int menu);
 
 /* render.c */
 float render_least(void);           /* how far the lines can go down: 1: not at all */
