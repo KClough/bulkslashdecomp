@@ -1077,7 +1077,7 @@ static void glow(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *from, SDL_GPUTe
 /* The picture that is to be shown: drawn, or with the effects */
 static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
 {
-    static const float water[3] = { 0, 0.25f, 0.75f }, shine[3] = { 0, 0.6f, 0.96f }, spread_by[3] = { 0, 0.4f, 0.8f };
+    static const float water[3] = { 0, 0.17f, 0.6f }, shine[3] = { 0, 0.6f, 0.96f }, spread_by[3] = { 0, 0.4f, 0.8f };
     static const float dark[3] = { 0, 0.45f, 0.8f }, light[3] = { 0, 0.9f, 1.7f }, bright[3] = { 0, 0.55f, 1.1f };
     SDL_GPUTexture *from[8];
     const int more = effects_wanted();
