@@ -38,7 +38,9 @@ const Routine *routine_at(u32 address);
 u32 library(u32 address, int count, ...);
 
 /* What translate.py puts before calls that draw. site: which call it is; which: of how many things, or -1; age: the thing's */
-enum { IN_THE_WORLD = 1, ON_THE_RADAR = 2, OF_A_TREE = 4, FLAT = 8, SHINES = 16, SHINES_A_LITTLE = 32, AT_A_PLACE = 64 };
+enum { IN_THE_WORLD = 1, ON_THE_RADAR = 2, OF_A_TREE = 4, FLAT = 8, SHINES = 16, SHINES_A_LITTLE = 32, AT_A_PLACE = 64, DULL = 128, A_MARK = 256 };
+int spark_kind(int kind, int which);
+int object_kind(int kind, int model);
 void drawn_by(int site, int kind, int which, int age);
 void tree_by(int site, int kind, int which, int age);
 u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 place, u32 attributes, u32 angle);

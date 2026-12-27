@@ -558,7 +558,7 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
     float by[4];
     const float aside = (float)wide_extra() * (q->radar ? 1 + panels_out() : 1);
     const float below = (float)tall_extra() * (q->radar ? 1 - panels_out() : 1);
-    const Uint32 flags = q->shine & SHINES ? 32 : q->shine ? 48 : q->flat || q->radar ? 16 : q->model ? 64 : 0;
+    const Uint32 flags = q->mark ? 16 | 128 : q->shine & SHINES ? 32 : q->shine ? 48 : q->flat || q->radar ? 16 : (q->model ? 64 : 0) | (q->dull ? 128 : 0);
     const float size = q->hud || q->radar ? 1 : 1 / zoomed_out();
     const float middle_x = (float)screen_width / 2 * (1 - size) + aside, middle_y = (float)screen_height / 2 * (1 - size) + below;
     int i, j;

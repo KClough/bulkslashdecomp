@@ -579,7 +579,7 @@ void main()
     float cover = texture(sprite_kind, at).a;
     if (cover > 0.0 && !hidden(reg(0xD4u) >> 8, screen)) {
         vec4 c = texture(sprite_color, at), k = texture(sprite_kind, at);
-        uint flags = uint(k.z * 32.0 + 0.5), priority = uint(k.x * 8.0 + 0.5), control = reg(0xE0u);
+        uint flags = uint(k.z * 64.0 + 0.5), priority = uint(k.x * 8.0 + 0.5), control = reg(0xE0u);
         uint least = control >> 8 & 7u, how = control >> 12 & 3u;
         Layer l;
         l.color = c.rgb / max(c.a, 0.001);
@@ -596,7 +596,7 @@ void main()
         float bright = max(l.color.r, max(l.color.g, l.color.b));
         if ((flags & 16u) != 0u)
             l.shine = l.color * smoothstep(0.35, 0.9, bright) * ((flags & 8u) != 0u ? 0.25 : 1.0);
-        else if ((flags & 8u) == 0u && sides.w > 1.0)       /* lamps and windows too */
+        else if ((flags & 40u) == 0u && sides.w > 1.0)       /* lamps and windows too */
             l.shine = l.color * smoothstep(0.88, 1.0, bright) * 0.3;
         if ((flags & 2u) != 0u) {
             shade = true;

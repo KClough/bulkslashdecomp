@@ -20,7 +20,7 @@ typedef double Matrix[3][4];
 typedef struct {
     u32 site, which;
     int age;
-    u8 kind, model, found, moved;   /* moved: by `shown` */
+    u16 kind, model, found, moved;   /* moved: by `shown` */
     u32 shape;
     Matrix place;                   /* a model's; of a sprite the column 3: x, y on the screen, depth; and [0][0]: how large */
     float distance, middle_x, middle_y;
@@ -44,7 +44,7 @@ static int cut = 1;                 /* the camera is somewhere else at once */
 typedef struct {
     u32 site, which;
     int age;
-    u8 kind;
+    u16 kind;
 } Note;
 static Note note, command_notes[MOST_COMMANDS];
 static u32 calls[DRAW_SITES + 2], tree_calls, tree;
@@ -52,11 +52,30 @@ static int tree_age;
 
 /* ---- who draws ---- */
 
+/* What only tells the player something doesn't glow, though it is drawn as shots and explosions are */
+int spark_kind(int kind, int which)
+{
+    enum { MISSILE_TRAIL = 0, LOCK_ON = 1, SWORD_TRAIL = 2, TARGET_ARROW = 3 };
+
+    if (which == MISSILE_TRAIL || which == SWORD_TRAIL)
+        return kind;
+    return (kind & ~SHINES) | DULL | (which == LOCK_ON || which == TARGET_ARROW ? A_MARK : 0);
+}
+
+int object_kind(int kind, int model)
+{
+    enum { TAKEN = 579, TAKEN_LAST = 584, ITEMS = 640, ITEMS_LAST = 646, ITEM_1 = 648, NAVIGATOR = 649, MARKS = 656, MARKS_LAST = 659, TAKEN_7 = 699 };
+
+    if ((model >= TAKEN && model <= TAKEN_LAST) || (model >= MARKS && model <= MARKS_LAST) || model == TAKEN_7)
+        return (kind & ~SHINES_A_LITTLE) | DULL | A_MARK;       /* what was found; arrows over targets, BOMB */
+    return (model >= ITEMS && model <= ITEMS_LAST) || model == ITEM_1 || model == NAVIGATOR ? (kind & ~SHINES_A_LITTLE) | DULL : kind;
+}
+
 void drawn_by(int site, int kind, int which, int age)
 {
     note.site = (u32)site;
     note.age = kind & OF_A_TREE ? tree_age : age;
-    note.kind = (u8)kind;
+    note.kind = (u16)kind;
     if (kind & OF_A_TREE)
         note.which = tree << 8 | (tree_calls++ & 255);
     else
@@ -140,7 +159,7 @@ int moving_model(u32 shape, const float place[3][4], float distance, float middl
 
 int thing_kind(int thing) { return thing < 0 ? 0 : now->things[thing].kind; }
 
-int moving_sprite(u32 command, const float at[4], u8 *kind)
+int moving_sprite(u32 command, const float at[4], u16 *kind)
 {
     const u32 which = (command - COMMANDS) / 4;
     Thing *t;

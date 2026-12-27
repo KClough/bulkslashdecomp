@@ -336,6 +336,7 @@ static void menu(void)
     sound_pause(0);
     next_frame = SDL_GetTicksNS();
     was_menu = 1;
+    pace_rest();
     perf_on();
     perf_pause();
     if (menu_quits()) {

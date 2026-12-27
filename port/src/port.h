@@ -71,6 +71,7 @@ typedef struct {
     u8 window;
     u32 depth, group, number;                       /* what they are sorted by */
     int thing;                                      /* what it is a part of (motion.c), or -1 */
+    u8 dull, mark;                                                /* no glow comes from it; and none lies over it */
     u8 hud;                                                       /* it doesn't change with the field of view */
     u8 flat, radar, model, shine;                                 /* a picture on the screen; one that goes with the radar */
     float before_x[4], before_y[4], before_w[4];    /* where it was a frame ago */
@@ -86,7 +87,7 @@ extern int screen_width, screen_height;             /* in VDP1's dots */
 /* motion.c: pictures between the game's own */
 int moving_model(u32 shape, const float place[3][4], float distance, float middle_x, float middle_y);
 int thing_kind(int thing);
-int moving_sprite(u32 command, const float at[4], u8 *kind);     /* its place on the screen, its depth, how large */
+int moving_sprite(u32 command, const float at[4], u16 *kind);     /* its place on the screen, its depth, how large */
 void motion_find(void);                             /* where all of it was in the frame before */
 void motion_next(void);
 int motion_cut(void);                               /* nothing leads from the last frame to this one */

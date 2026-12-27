@@ -221,9 +221,9 @@ void main()
     }
     uint priorities = reg(0xF0u + (priority & 6u)), ratios = reg(0x100u + (ratio & 6u));
     uint level = priorities >> ((priority & 1u) * 8u) & 7u, strength = ratios >> ((ratio & 1u) * 8u) & 31u;
-    uint flags = (rgb ? 1u : 0u) | (shadow ? 2u : 0u) | ((rest[number & 2047u] >> 24 & 1u) << 2) | (command.z & 48u) >> 1;     /* 8: a panel, 16: it shines, 24: a little */
+    uint flags = (rgb ? 1u : 0u) | (shadow ? 2u : 0u) | ((rest[number & 2047u] >> 24 & 1u) << 2) | (command.z & 48u) >> 1 | (command.z & 128u) >> 2;    /* 8: a panel, 16: it shines, 24: a little, 32: never */
     if (level == 0u)
         discard;
     color_out = vec4(color * weight, weight);
-    kind_out = vec4(float(level) / 8.0, float(strength) / 32.0, float(flags) / 32.0, cover);
+    kind_out = vec4(float(level) / 8.0, float(strength) / 32.0, float(flags) / 64.0, cover);
 }

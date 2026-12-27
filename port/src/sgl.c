@@ -233,6 +233,8 @@ static void draw_model(u32 points, u32 point_count, u32 polygons, u32 polygon_co
         q = new_quad();
         q->thing = thing;
         q->model = 1;
+        q->dull = (thing_kind(thing) & DULL) != 0;
+        q->mark = (thing_kind(thing) & A_MARK) != 0;
         q->hud = (thing_kind(thing) & (FLAT | AT_A_PLACE)) == FLAT;
         q->shine = (u8)(thing_kind(thing) & (SHINES | SHINES_A_LITTLE));
         q->front = view.distance / (float)(4 << view.level);
@@ -283,7 +285,7 @@ static void draw_sprite(u32 c, int turned)
     const float at[4] = { view.middle_x + fixed(c + 16), view.middle_y + fixed(c + 20), (float)depth, scale };
     float left, top;
     Quad *q;
-    u8 kind;
+    u16 kind;
 
     if (depth > view.limit)
         return;
@@ -296,6 +298,8 @@ static void draw_sprite(u32 c, int turned)
     q->flat = !(kind & IN_THE_WORLD);
     q->shine = kind & (SHINES | SHINES_A_LITTLE);
     q->radar = (kind & ON_THE_RADAR) != 0;
+    q->dull = (kind & DULL) != 0;
+    q->mark = (kind & A_MARK) != 0;
     q->hud = !(kind & (IN_THE_WORLD | AT_A_PLACE));
     q->control = (u16)((direction & 0x30) | 2);
     q->mode = r16u(c + 12);

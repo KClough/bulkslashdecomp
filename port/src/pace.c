@@ -7,7 +7,7 @@
 #include <math.h>
 #include "main.h"
 
-enum { WORKS = 16, RECENT = 32, ENOUGH = 16, MOST_TURNS = 4 };
+enum { WORKS = 16, RECENT = 64, ENOUGH = 16, MOST_TURNS = 4 };
 #define SECOND 1000000000ull
 
 typedef struct {
@@ -122,6 +122,17 @@ static void change(int leave_out)
     skip = leave_out;
 }
 
+/* The menu was open: it is drawn less often, and the card was slow meanwhile */
+void pace_rest(void)
+{
+    if (!thread)
+        return;
+    SDL_LockMutex(lock);
+    took_count = 0;
+    SDL_UnlockMutex(lock);
+    change(24);
+}
+
 /* Another size is asked for: what was measured is of no use */
 void pace_forget(void)
 {
@@ -156,7 +167,7 @@ int pace_turns(Uint64 refresh)
     const float budget = (float)((double)refresh / 1e6), least = render_least();
     const Uint64 now = SDL_GetTicksNS();
     float here[WORKS], card;
-    int i, n;
+    int i, n, sure;
 
     if (!thread)
         return 1;
@@ -185,17 +196,22 @@ int pace_turns(Uint64 refresh)
     if (recent_count < ENOUGH)
         return turns;
     card = usual();
+    /* The card saves power where it can: it gets slower until a picture takes nearly as long as it may. So that says nothing.
+     * Only when it takes too long for half a second, and the card doesn't get faster, it can't do as many */
+    sure = now - changed > SECOND / 2 || card > budget * (float)turns * 2.2f;
     ease = settings.auto_resolution ? SDL_clamp(ease, least, 1.0f) : 1;
-    if (settings.auto_resolution && card > budget * 0.86f && ease > least) {
+    if (!sure)
+        ;
+    else if (settings.auto_resolution && card + 0.2f > budget && ease > least) {
         ease = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
         patience = SDL_min(SDL_max(patience * 2, 4 * SECOND), 60 * SECOND);
         change(4);
-    } else if (turns < MOST_TURNS && card + 0.3f > budget * (float)turns * 0.98f) {
+    } else if (turns < MOST_TURNS && card + 0.2f > budget * (float)turns) {
         turns++;
         trying = 0;
         change(4);
         wait = SDL_min((3 * SECOND) << tries, 60 * SECOND);
-    } else if (turns > 1 && card < budget * (float)(turns - 1) * 1.6f && now - changed > wait) {
+    } else if (turns > 1 && now - changed > (card < budget * (float)(turns - 1) * 1.6f ? wait : SDL_max(wait, 10 * SECOND))) {
         /* With less to do the card runs slower to save power, up to about twice as slow. So what it takes now doesn't say
          * what it can do: this tries it, and gives the card time to get faster */
         turns--;

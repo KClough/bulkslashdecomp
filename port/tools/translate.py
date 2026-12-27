@@ -1051,6 +1051,10 @@ class Generator:
         kind = DRAWS.get(name, 0) | (2 if r.name in RADAR else 0) | (4 if r.name == 'draw_model_tree' else 0) | \
             (16 if r.name in SHINES else 32 if r.name == 'draw_objects' and name == 'slPutSprite' else 0) | \
             (64 if r.name in AT_A_PLACE else 0)
+        if r.name == 'draw_sparks':         # some don't glow: motion.c
+            kind = f"spark_kind({kind}, (int)({r.value(A.StructRef(A.ArrayRef(A.ID('sparks'), A.ID('n')), '.', A.ID('kind'))).code}))"
+        elif r.name == 'draw_objects':
+            kind = f"object_kind({kind}, (int)({r.value(A.StructRef(A.ArrayRef(A.ID('objects'), A.ID('n')), '.', A.ID('model'))).code}))"
         which = re.sub(r'\{(\w+)\}', lambda m: f'(u32){r.value(A.ID(m[1])).code}', WHICH.get(r.name, '-1'))
         age = '0'
         if r.name in AGES:
