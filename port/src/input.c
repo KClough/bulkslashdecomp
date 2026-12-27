@@ -35,6 +35,7 @@ static const int first_bound[BUTTONS][SLOTS] = {
 int bound[BUTTONS][SLOTS];
 static SDL_Gamepad *gamepad;
 static int state;                       /* what play_state() says */
+static bool tapped[CODES];              /* pressed since the game asked last, though it may be let go again */
 static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a short press */
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
@@ -109,6 +110,12 @@ void input_event(const SDL_Event *e)
         SDL_free(others);
     } else if (e->type == SDL_EVENT_MOUSE_WHEEL && wheel_of(e) >= 0)
         wheel_until[wheel_of(e)] = SDL_GetTicks() + WHEEL_TIME;
+    else if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
+        tapped[e->key.scancode] = true;
+    else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button <= 32)
+        tapped[MOUSE + e->button.button] = true;
+    else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && gamepad && e->gbutton.which == SDL_GetGamepadID(gamepad))
+        tapped[PAD + e->gbutton.button] = true;
 }
 
 /* The sticks as the player wants them. An axis is what it is for: LEFTX and LEFTY steer, whichever stick that is */
@@ -126,15 +133,17 @@ static int axis_of(int axis)
 
 static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFlags mouse)
 {
-    if (code <= 0)
+    if (code <= 0 || code >= CODES)
         return 0;
+    if (tapped[code])
+        return 1;
     if (code < MOUSE)
         return code < key_count && keys[code];
     if (code < WHEEL)
         return code > MOUSE && code <= MOUSE + 32 && (mouse >> (code - MOUSE - 1) & 1);
     if (code < PAD)
         return code - WHEEL < 4 && SDL_GetTicks() < wheel_until[code - WHEEL];
-    if (!gamepad || code >= CODES)
+    if (!gamepad)
         return 0;
     if (code < AXIS)
         return code - PAD < SDL_GAMEPAD_BUTTON_COUNT && SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)(code - PAD));
@@ -175,6 +184,7 @@ u16 input_buttons(int playing)
         for (k = 0; k < SLOTS; k++)
             if (pressed(bound[i][k], keys, count, mouse))
                 *(bound[i][k] < PAD ? &by_key : &all) |= bits[i];
+    SDL_zeroa(tapped);
     if (gamepad) {
         const int x = axis_of(SDL_GAMEPAD_AXIS_LEFTX), y = axis_of(SDL_GAMEPAD_AXIS_LEFTY);
         const int right_x = axis_of(SDL_GAMEPAD_AXIS_RIGHTX), right_y = axis_of(SDL_GAMEPAD_AXIS_RIGHTY);

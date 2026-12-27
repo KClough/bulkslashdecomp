@@ -3,8 +3,8 @@
 #include "main.h"
 #include "input.h"
 
-const Settings as_on_the_saturn = { .sampling = 1, .auto_resolution = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .auto_resolution = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+const Settings as_on_the_saturn = { .sampling = 1, .vsync = 1, .auto_resolution = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .auto_resolution = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
                           .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -50,6 +50,7 @@ static const Line lines[] = {
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
     { SCREEN, "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
+    { SCREEN, "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
     { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
     { SCREEN, "Performance log", "performance_log", "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
@@ -427,7 +428,7 @@ void menu_place(float x, float y, float size)
 }
 
 enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
-static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN || rows() > 12 ? 12 : 14; }
+static float step_of(void) { return page == ON_PAD ? 10 : rows() > 13 ? 11 : page == MAIN || rows() > 12 ? 12 : 14; }
 static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
 static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
 static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }

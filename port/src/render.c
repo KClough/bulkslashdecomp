@@ -1292,9 +1292,33 @@ static int same;
 /* The game works on its next frame already: only a film goes on, all else stays as it was drawn */
 void render_again(int on) { same = on; }
 
+/* With vsync the monitor sets the pace: a picture waits for its turn, and one or two before it as well. Without, the newest one
+ * is shown at once: between two turns, where the driver can do that, or else in the middle of one, and the picture tears */
+static int waits = 1;
+
+int render_waits(void) { return waits; }
+
+static void set_vsync(void)
+{
+    static int asked = 1;
+    SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+
+    if (!window || settings.vsync == asked)
+        return;
+    asked = settings.vsync;
+    if (!asked && SDL_WindowSupportsGPUPresentMode(gpu, window, SDL_GPU_PRESENTMODE_MAILBOX))
+        mode = SDL_GPU_PRESENTMODE_MAILBOX;
+    else if (!asked && SDL_WindowSupportsGPUPresentMode(gpu, window, SDL_GPU_PRESENTMODE_IMMEDIATE))
+        mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
+    if (SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+        waits = mode == SDL_GPU_PRESENTMODE_VSYNC;
+    log_line("vsync %s: %s", asked ? "on" : "off", waits ? "waits for the monitor" : mode == SDL_GPU_PRESENTMODE_MAILBOX ?
+        "the newest picture" : "may tear");
+}
+
 void render_frame(float to_now)
 {
-    SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
+    SDL_GPUCommandBuffer *commands;
     SDL_GPUCommandBuffer *own = NULL;
     SDL_GPUTexture *screen = NULL;
     SDL_GPUFence *done = NULL;
@@ -1302,6 +1326,8 @@ void render_frame(float to_now)
     Uint32 w = 0, h = 0;
     SDL_Rect r;
 
+    set_vsync();
+    commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
     if (window && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h))
         fail("The window can't be drawn to: %s", SDL_GetError());
     if (window && !screen) {                /* it is minimized */

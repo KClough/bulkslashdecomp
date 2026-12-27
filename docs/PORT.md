@@ -136,6 +136,10 @@ night mode); "Original preset", or `--original`, turns them off again.
   A card with little to do runs slower to save power, so what it takes then says little: now and then fewer turns are tried, less
   often each time that fails; and only a card that is late for half a second has too much to do. After the menu it starts to measure
   anew. In the same way a few more lines are tried now and then, until the card takes longer in earnest. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
+- **Input lag**: `frame_shown()` asks for keys, mouse and pad again after a frame's pictures, right before the game reads its
+  pad; what is only tapped in between counts as pressed once (`tapped` in `src/input.c`). A key reaches the game after 16 ms on
+  average, half of a frame. "Vsync" off (`render_waits()` in `src/render.c`) shows each picture when it is ready: as the
+  driver's newest one if it can, or else at once, and that may tear. A clock keeps the pace then.
 - **A slow card**: it shows fewer pictures, each with things where they are at that time (`show_moving()`), and leaves out frames
   (`leave_out()`), so the game keeps its speed. Resolution and smooth edges don't multiply beyond what the monitor needs.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew

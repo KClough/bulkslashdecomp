@@ -15,6 +15,7 @@ typedef struct {
     int smooth_motion;              /* as many pictures as the monitor shows */
     int far_view;                   /* 0 to 2: so many times farther */
     int far_objects;                /* the same, for what stands around */
+    int vsync;                      /* 0: a picture is shown when it is ready, see render_waits() */
     int full_screen;
     int show_fps;                   /* pictures shown in a second, in a corner */
     int smooth_textures;
@@ -92,6 +93,7 @@ void pace_rest(int menu);
 
 /* render.c */
 float render_least(void);           /* how far the lines can go down: 1: not at all */
+int render_waits(void);             /* for the monitor, before the next picture is drawn */
 void render_stay(void);             /* the last picture for another turn of the monitor */
 int render_start(void);             /* the graphics card; 0: there is none with Vulkan */
 int render_init(SDL_Window *window, int width, int height);      /* the size without a window */
