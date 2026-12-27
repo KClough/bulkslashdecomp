@@ -4,7 +4,7 @@
 #include "input.h"
 
 const Settings as_on_the_saturn = { .sampling = 1, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1,
+const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1,
                           .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -49,6 +49,7 @@ static const Line lines[] = {
     { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
+    { PICTURE, "Smooth films", "smooth_films", "Bilinear filtering: no square dots in the movies", &settings.smooth_films, 0, 1, off_on },
     { PICTURE, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
     { PICTURE, "TV colors", "tv_colors", "Deeper, as on a TV of 1997", &settings.tv_colors, 0, 1, off_on },
     { PICTURE, "Scan lines", "scan_lines", "Dark between a TV's lines", &settings.scan_lines, 0, 3, darks },

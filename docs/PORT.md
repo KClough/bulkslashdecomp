@@ -114,6 +114,7 @@ night mode); "Original preset", or `--original`, turns them off again.
   How it looks comes from the game: it makes the thing in a copy of its memory, which is put back. What flies or drives off
   has no such picture, since it would hang there; it appears where it always did. In stages 6 and 7 the game throws dice for
   the look of cars, crates and barrels, so these can turn or change color when it makes them.
+- **Smooth films**: each dot shown is mixed of the film's four nearest ones (bilinear filtering); the rest of the game stays as it is.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
   second dot).

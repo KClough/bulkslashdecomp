@@ -745,7 +745,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     frame.size[2] = (float)width / across();
     frame.size[3] = (float)height / down();
     frame.options[0] = (Uint32)settings.smooth_mesh;
-    frame.options[1] = (Uint32)settings.smooth_textures;
+    frame.options[1] = settings.smooth_films && overlay && !SDL_strcmp(overlay->name, "movie") ? 1 : (Uint32)settings.smooth_textures;
     frame.options[2] = (Uint32)settings.calm_ground;
     frame.options[3] = mirrors() ? (Uint32)(stage_number + 1) : 0;
     frame.sides[0] = (float)wide_extra();
