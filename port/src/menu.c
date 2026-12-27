@@ -115,7 +115,7 @@ static int rows(void)
     if (page == MAIN)
         return MAIN_ROWS;
     if (page == ON_PAD)
-        return BUTTONS + 2;                 /* and the first ones again */
+        return BUTTONS + 3;                 /* and the first ones again, and those for modern pads */
     for (i = 0; i < LINES; i++)
         n += lines[i].page == page;
     return n;
@@ -410,6 +410,8 @@ static void press(void)
         back();
     else if (page == ON_PAD && line == BUTTONS)
         input_defaults_all();
+    else if (page == ON_PAD && line == BUTTONS + 1)
+        input_modern_pad();
     else if (page == ON_PAD)
         asking = 1;
     else
@@ -645,6 +647,8 @@ static void draw_row(int row)
         write(36, y, here, "Back");
     else if (page == ON_PAD && row == BUTTONS)
         write(36, y, here, "Default");
+    else if (page == ON_PAD && row == BUTTONS + 1)
+        write(36, y, here, "Modern pad");
     else if (page == ON_PAD) {
         write(36, y, here, button_names[row]);
         for (k = 0; k < SLOTS; k++)
@@ -701,7 +705,8 @@ SDL_Surface *menu_picture(void)
     else if (line == rows() - 1)
         help = "";
     else if (page == ON_PAD)
-        help = line < BUTTONS ? button_helps[line] : "Sets all buttons back to how they were at first";
+        help = line < BUTTONS ? button_helps[line] : line == BUTTONS + 1 ?
+            "Triggers fire and jump, LB and RB turn or slide. Keys stay" : "Sets all buttons back to how they were at first";
     else
         help = setting(line)->help;
     fill(LEFT + 8, top + high - 40, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);

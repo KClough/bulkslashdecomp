@@ -1,6 +1,7 @@
 /* The player's disc image: .bin or .iso (or a .cue that names one), or a .chd */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL3/SDL.h>
 #include "port.h"
 #include "chd.h"
@@ -85,7 +86,70 @@ static int add_image(const char *path)
     return 1;
 }
 
-int disc_read(u32 sector, void *to) { return read_at(sector, skip, DATA, to); }
+/* The game loads voices and more while it is played, and to unpack 200 KB of a .chd takes 20 ms. So another thread reads all
+ * files after the start, but not films and music: 60 MB */
+static void *whole[SDL_arraysize(disc_files)];
+static SDL_Thread *reader;
+static SDL_AtomicInt reader_stops;
+
+static u32 sectors_of(const DiscFile *f) { return (f->size + DATA - 1) / DATA; }
+
+static int SDLCALL read_all(void *data)
+{
+    int i;
+
+    (void)data;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    for (i = 0; i < disc_file_count; i++) {
+        const DiscFile *f = &disc_files[i];
+        const u32 count = sectors_of(f);
+        u8 *all;
+        u32 k;
+        if (!count || strstr(f->name, ".CPK") || strstr(f->name, ".SD2") || !(all = malloc((size_t)count * DATA)))
+            continue;
+        for (k = 0; k < count && read_at(f->first + k, skip, DATA, all + k * DATA); k++) {
+            if (SDL_GetAtomicInt(&reader_stops)) {
+                free(all);
+                return 0;
+            }
+            if (k % 16 == 15)
+                SDL_DelayNS(200000);        /* the game and the music may read too */
+        }
+        if (k == count)
+            SDL_SetAtomicPointer(&whole[i], all);
+        else
+            free(all);
+    }
+    return 0;
+}
+
+void disc_read_ahead(void)
+{
+    if (!reader && SDL_GetNumLogicalCPUCores() > 2)
+        reader = SDL_CreateThread(read_all, "disc", NULL);
+}
+
+void disc_close(void)
+{
+    SDL_SetAtomicInt(&reader_stops, 1);
+    SDL_WaitThread(reader, NULL);
+    reader = NULL;
+}
+
+int disc_read(u32 sector, void *to)
+{
+    int i;
+
+    for (i = 0; reader && i < disc_file_count; i++)
+        if (sector >= disc_files[i].first && sector - disc_files[i].first < sectors_of(&disc_files[i])) {
+            const u8 *all = SDL_GetAtomicPointer(&whole[i]);
+            if (all) {
+                memcpy(to, all + (sector - disc_files[i].first) * DATA, DATA);
+                return 1;
+            }
+        }
+    return read_at(sector, skip, DATA, to);
+}
 int disc_read_raw(u32 sector, void *to) { return step == RAW && read_at(sector, 0, RAW, to); }
 
 static u32 little(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }

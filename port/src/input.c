@@ -32,6 +32,12 @@ static const int first_bound[BUTTONS][SLOTS] = {
     { SDL_SCANCODE_E, 0, AXIS + 2 * SDL_GAMEPAD_AXIS_RIGHT_TRIGGER },
     { SDL_SCANCODE_RETURN, 0, PAD + SDL_GAMEPAD_BUTTON_START },
 };
+/* As in newer games: the right trigger fires, the left one jumps, the upper ones turn or slide */
+static const int modern_pad[BUTTONS] = { PAD + SDL_GAMEPAD_BUTTON_DPAD_UP, PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+    PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT, PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD + SDL_GAMEPAD_BUTTON_SOUTH,
+    AXIS + 2 * SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, AXIS + 2 * SDL_GAMEPAD_AXIS_LEFT_TRIGGER, PAD + SDL_GAMEPAD_BUTTON_WEST,
+    PAD + SDL_GAMEPAD_BUTTON_NORTH, PAD + SDL_GAMEPAD_BUTTON_EAST, PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+    PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD + SDL_GAMEPAD_BUTTON_START };
 int bound[BUTTONS][SLOTS];
 static SDL_Gamepad *gamepad;
 static int state;                       /* what play_state() says */
@@ -40,6 +46,14 @@ static Uint64 tapped_until[CODES];      /* pressed since the game asked last, th
 static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a short press */
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
+
+void input_modern_pad(void)
+{
+    int i;
+
+    for (i = 0; i < BUTTONS; i++)
+        bound[i][PAD_SLOT] = modern_pad[i];
+}
 
 /* Settings kept before W, A, S and D were the arrows too: who had the keys of that time gets today's */
 void input_new_defaults(void)

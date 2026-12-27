@@ -48,6 +48,8 @@ u16 pad_buttons(void);                              /* as the Saturn's: 0 is pre
 /* disc.c */
 FILE *open_file(const char *path);                  /* to read */
 int disc_open(const char *path, char *why, int size);
+void disc_read_ahead(void);                        /* on another thread, for the disc that is played */
+void disc_close(void);
 int disc_read(u32 sector, void *to);                /* the 2048 bytes of a sector */
 int disc_read_raw(u32 sector, void *to);            /* all 2352; 0 if the image hasn't them */
 typedef struct {

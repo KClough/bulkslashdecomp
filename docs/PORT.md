@@ -135,7 +135,11 @@ night mode); "Original preset", or `--original`, turns them off again.
   because the card would do nothing while a picture is shown again and again.
   A card with little to do runs slower to save power, so what it takes then says little: now and then fewer turns are tried, less
   often each time that fails; and only a card that is late for half a second has too much to do. After the menu it starts to measure
-  anew. In the same way a few more lines are tried now and then, until the card takes longer in earnest. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
+  anew. In the same way a few more lines are tried now and then, until the card takes longer in earnest. Then it goes back to
+  what it could do, and waits longer each time, up to 4 minutes. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
+- **Loading ahead**: a thread reads all files of the disc after the start (`disc_read_ahead()` in `src/disc.c`), but not films
+  and music: 60 MB in a few seconds. To unpack a voice from a `.chd` in the middle of a stage took 10 to 20 ms.
+- **Modern pad** on the page Buttons (`input_modern_pad()`): the right trigger fires, the left one jumps, LB and RB turn or slide.
 - **Input lag**: `frame_shown()` asks for keys, mouse and pad again after a frame's pictures, right before the game reads its
   pad; what is only tapped in between counts as pressed once, unless the game
   asks only 100 ms later, as after loading (`tapped_until` in `src/input.c`). A key reaches the game after 16 ms on

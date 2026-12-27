@@ -27,6 +27,7 @@ static float recent[RECENT];            /* the last ones since the last change *
 static int recent_count, skip;
 static int turns = 1, tries, trying;    /* how often it tried to go back to fewer; it does now */
 static float ease = 1;                  /* so many of the lines that the settings say */
+static float held;                      /* so many lines it could do for sure */
 static int probing;                     /* it draws more lines than what it took said for sure */
 static Uint64 changed, patience, wait, settle = SECOND / 2;  /* patience: before more lines; wait: before fewer turns */
 
@@ -207,8 +208,13 @@ int pace_turns(Uint64 refresh)
     if (!sure)
         ;
     else if (settings.auto_resolution && card + 0.2f > budget && ease > least) {
-        ease = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
-        patience = SDL_min(SDL_max(patience * 2, 4 * SECOND), 60 * SECOND);
+        if (probing) {                      /* what it did before is the most then */
+            ease = SDL_max(held, least);
+            patience = SDL_clamp(patience * 2, 15 * SECOND, 240 * SECOND);
+        } else {
+            ease = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
+            patience = SDL_clamp(patience * 2, 4 * SECOND, 60 * SECOND);
+        }
         probing = 0;
         change(4);
     } else if (turns < MOST_TURNS && card + 0.2f > budget * (float)turns) {
@@ -223,14 +229,18 @@ int pace_turns(Uint64 refresh)
         trying = 1;
         tries = SDL_min(tries + 1, 5);
         change(48);
-    } else if (turns == 1 && ease < 1 && card < budget * 0.78f && now - changed > SDL_max(patience, 4 * SECOND)) {
-        /* The same with the lines: a card that could draw more slows down until it is busy for about 7 parts of 10. So a few
+    } else if (turns == 1 && ease < 1 && card + 0.5f < budget && now - changed > SDL_max(patience, 4 * SECOND)) {
+        /* The same with the lines: a card that could draw more slows down until it is busy for 7 to 9 parts of 10. So a few
          * more are tried, until it takes longer in earnest */
-        const float by = SDL_clamp(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.1f, 1.25f);
+        const float by = SDL_clamp(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.1f, 1.25f), before = ease;
         ease = SDL_min(ceilf(ease * by * 64) / 64, 1.0f);
+        if (probing)                        /* it could do the last ones as well */
+            patience /= 2;
+        held = before;
         probing = 1;
         change(4);
-    } else if (probing && now - changed > 20 * SECOND) {
+        settle = SECOND / 4;                /* it is busy already */
+    } else if (probing && now - changed > 60 * SECOND) {
         patience /= 2;                      /* it can do as many */
         probing = 0;
     }

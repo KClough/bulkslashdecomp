@@ -859,6 +859,7 @@ int main(int count, char **args)
         fprintf(stderr, "bulkslash: no sound: %s\n", SDL_GetError());
     memory_init();
     load_main();
+    disc_read_ahead();
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
     if (setjmp(out) != 1) {                                 /* 2: again */
@@ -870,6 +871,7 @@ int main(int count, char **args)
     sound_end();
     movie_forget();
     sound_close();
+    disc_close();
     render_end();
     input_close();
     if (log_file)

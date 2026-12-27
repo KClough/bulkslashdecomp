@@ -11,6 +11,7 @@ extern const char *const button_names[BUTTONS], *const button_keys[BUTTONS], *co
 extern int bound[BUTTONS][SLOTS];                   /* what input_code gives; 0: nothing */
 
 void input_defaults(void);
+void input_modern_pad(void);                        /* only the pad's; keys and mouse stay */
 void input_event(const SDL_Event *e);               /* pads that come and go, the mouse's wheel */
 u16 input_buttons(int playing);                     /* 1 is pressed; playing: see play_state() */
 int input_code(const SDL_Event *e, int *pad);       /* what was pressed, or 0; pad: 1 if on a pad */
