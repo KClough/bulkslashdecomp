@@ -68,9 +68,9 @@ extern Window windows[2];
 extern int screen_width, screen_height;             /* in VDP1's dots */
 
 /* motion.c: pictures between the game's own */
-int moving_model(const float place[3][4], float distance, float middle_x, float middle_y);
+int moving_model(u32 shape, const float place[3][4], float distance, float middle_x, float middle_y);
 int thing_kind(int thing);
-int moving_sprite(u32 command, const float at[3], u8 *kind);     /* its place on the screen, its depth */
+int moving_sprite(u32 command, const float at[4], u8 *kind);     /* its place on the screen, its depth, how large */
 void motion_find(void);                             /* where all of it was in the frame before */
 void motion_next(void);
 int motion_cut(void);                               /* nothing leads from the last frame to this one */

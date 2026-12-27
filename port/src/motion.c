@@ -20,10 +20,12 @@ typedef double Matrix[3][4];
 typedef struct {
     u32 site, which;
     int age;
-    u8 kind, model, found;
-    Matrix place;                   /* a model's; of a sprite only the column 3 is used: x, y on the screen, depth */
+    u8 kind, model, found, moved;   /* moved: by `shown` */
+    u32 shape;
+    Matrix place;                   /* a model's; of a sprite the column 3: x, y on the screen, depth; and [0][0]: how large */
     float distance, middle_x, middle_y;
     Matrix back;                    /* from here to where it was a frame ago */
+    Matrix shown;                   /* from where the game has it to where it is drawn */
 } Thing;
 
 typedef struct {
@@ -116,7 +118,7 @@ static Thing *new_thing(const Note *n)
     return t;
 }
 
-int moving_model(const float place[3][4], float distance, float middle_x, float middle_y)
+int moving_model(u32 shape, const float place[3][4], float distance, float middle_x, float middle_y)
 {
     Thing *t;
     int i, j;
@@ -126,6 +128,7 @@ int moving_model(const float place[3][4], float distance, float middle_x, float 
     t = new_thing(&note);
     note.site = 0;
     t->model = 1;
+    t->shape = shape;
     t->distance = distance;
     t->middle_x = middle_x;
     t->middle_y = middle_y;
@@ -137,7 +140,7 @@ int moving_model(const float place[3][4], float distance, float middle_x, float 
 
 int thing_kind(int thing) { return thing < 0 ? 0 : now->things[thing].kind; }
 
-int moving_sprite(u32 command, const float at[3], u8 *kind)
+int moving_sprite(u32 command, const float at[4], u8 *kind)
 {
     const u32 which = (command - COMMANDS) / 4;
     Thing *t;
@@ -149,6 +152,7 @@ int moving_sprite(u32 command, const float at[3], u8 *kind)
     t = new_thing(&command_notes[which]);
     for (i = 0; i < 3; i++)
         t->place[i][3] = at[i];
+    t->place[0][0] = at[3];
     *kind = t->kind;
     return now->count - 1;
 }
@@ -249,6 +253,132 @@ static int turned_far(const Matrix a, const Matrix b)
             return 1;
     }
     return 0;
+}
+
+/* What stands far away is only a picture (far.c). When the game makes the thing itself, that may look elsewhere or be on
+ * another wave. The difference goes away little by little, in the picture only. */
+enum { OBJECT_SITE = 29, FAR_SITE = DRAW_SITES + 1, EASED = 256 };
+static struct {
+    u32 site, which, shape;
+    int left, all;
+    double axis[3], angle, off[3];
+    int seen;
+} eased[EASED];
+
+static void turn_about(const double axis[3], double angle, Matrix m)
+{
+    const double c = cos(angle), s = sin(angle), x = axis[0], y = axis[1], z = axis[2], d = 1 - c;
+
+    nothing(m);
+    m[0][0] = c + x * x * d, m[0][1] = x * y * d - z * s, m[0][2] = x * z * d + y * s;
+    m[1][0] = x * y * d + z * s, m[1][1] = c + y * y * d, m[1][2] = y * z * d - x * s;
+    m[2][0] = x * z * d - y * s, m[2][1] = y * z * d + x * s, m[2][2] = c + z * z * d;
+}
+
+/* What was drawn a frame ago where this is now, by the game if this is a picture and the other way round */
+static const Thing *other_before(const Thing *t, const Matrix at, const Matrix world_before)
+{
+    const u32 site = t->site == FAR_SITE ? OBJECT_SITE : FAR_SITE;
+    const Thing *best = 0;
+    double least = 24 * 24;
+    int i, j;
+
+    for (i = 0; i < before->count; i++) {
+        const Thing *b = &before->things[i];
+        double far = 0;
+        if (b->site != site || !b->model || b->shape != t->shape)
+            continue;
+        for (j = 0; j < 3; j++) {
+            const double d = world_before[j][0] * b->place[0][3] + world_before[j][1] * b->place[1][3] + world_before[j][2] * b->place[2][3] +
+                             world_before[j][3] - at[j][3];
+            far += d * d;
+        }
+        if (far < least) {
+            least = far;
+            best = b;
+        }
+    }
+    return best;
+}
+
+static void ease(Thing *t, const Matrix world, const Matrix world_before)
+{
+    const Thing *b = same_before(t);
+    Matrix a, c, turn, to;
+    double w;
+    int i, j, k, n = -1;
+
+    for (i = 0; i < EASED; i++)
+        if (eased[i].left && eased[i].site == t->site && eased[i].which == t->which)
+            n = i;
+    if (b && t->site == OBJECT_SITE && t->age < b->age)     /* another object has its number now */
+        b = 0;
+    if (n >= 0 && (!b || eased[n].shape != t->shape)) {
+        eased[n].left = 0;
+        n = -1;
+    }
+    if (b && t->site == OBJECT_SITE && n < 0)
+        return;
+    times(world, t->place, a);
+    if (!b || t->site == FAR_SITE) {        /* a picture is made again now and then: it turns by steps */
+        const Thing *o = b ? b : other_before(t, a, world_before);
+        double r[3][3], trace, angle, off = 0;
+        if (!o)
+            return;
+        times(world_before, o->place, c);
+        for (i = 0; i < 3; i++)
+            for (j = 0; j < 3; j++) {
+                r[i][j] = 0;
+                for (k = 0; k < 3; k++) {   /* each column's length is the scale */
+                    const double la = a[0][k] * a[0][k] + a[1][k] * a[1][k] + a[2][k] * a[2][k];
+                    const double lc = c[0][k] * c[0][k] + c[1][k] * c[1][k] + c[2][k] * c[2][k];
+                    r[i][j] += la > 0 && lc > 0 ? c[i][k] * a[j][k] / sqrt(la * lc) : 0;
+                }
+            }
+        trace = (r[0][0] + r[1][1] + r[2][2] - 1) / 2;
+        angle = acos(SDL_clamp(trace, -1.0, 1.0));
+        for (i = 0; i < 3; i++)
+            off += (c[i][3] - a[i][3]) * (c[i][3] - a[i][3]);
+        if ((angle < 0.01 && off < 0.05) || off > 24 * 24) {
+            if (n >= 0)
+                eased[n].left = 0;
+            return;
+        }
+        /* a step of its own on the way: the way starts anew from where it is seen */
+        for (i = 0; n < 0 && i < EASED; i++)
+            if (!eased[i].left)
+                n = i;
+        if (n < 0)
+            return;
+        eased[n].axis[0] = r[2][1] - r[1][2];
+        eased[n].axis[1] = r[0][2] - r[2][0];
+        eased[n].axis[2] = r[1][0] - r[0][1];
+        w = sqrt(eased[n].axis[0] * eased[n].axis[0] + eased[n].axis[1] * eased[n].axis[1] + eased[n].axis[2] * eased[n].axis[2]);
+        for (i = 0; i < 3; i++) {
+            eased[n].axis[i] = w > 1e-6 ? eased[n].axis[i] / w : i == 1;
+            eased[n].off[i] = c[i][3] - a[i][3];
+        }
+        eased[n].site = t->site;
+        eased[n].which = t->which;
+        eased[n].shape = t->shape;
+        eased[n].angle = angle;
+        eased[n].left = eased[n].all = 12 + (int)(angle * 8);       /* up to a second and a bit for half a turn */
+    }
+    eased[n].left--;
+    eased[n].seen = 1;
+    w = (double)eased[n].left / eased[n].all;
+    if (t->site == OBJECT_SITE)
+        w = w * w * (3 - 2 * w);
+    turn_about(eased[n].axis, eased[n].angle * w, turn);
+    times(turn, a, to);
+    for (i = 0; i < 3; i++)
+        to[i][3] = a[i][3] + eased[n].off[i] * w;
+    if (!inverse(t->place, c))
+        return;
+    times(now->view, to, a);
+    times(a, c, t->shown);
+    memcpy(t->place, a, sizeof a);
+    t->moved = 1;
 }
 
 static void find_model(Thing *t, const Matrix camera, const Matrix world, const Matrix world_before)
@@ -386,6 +516,25 @@ static void read_ground(Turning *t)
     memcpy(at(FROM), kept, SIZE);
 }
 
+/* A place in the camera's space, and back on the screen */
+static void through(const Matrix m, const Thing *t, float *x, float *y, float *w)
+{
+    const double z = *w, u = (*x - t->middle_x * z) / t->distance, v = (*y - t->middle_y * z) / t->distance;
+    const double c = m[2][0] * u + m[2][1] * v + m[2][2] * z + m[2][3];
+
+    *x = (float)((m[0][0] * u + m[0][1] * v + m[0][2] * z + m[0][3]) * t->distance + t->middle_x * c);
+    *y = (float)((m[1][0] * u + m[1][1] * v + m[1][2] * z + m[1][3]) * t->distance + t->middle_y * c);
+    *w = (float)c;
+}
+
+static void move_quad(Quad *q, const Thing *t)
+{
+    int j;
+
+    for (j = 0; j < 4; j++)
+        through(t->shown, t, &q->x[j], &q->y[j], &q->w[j]);
+}
+
 void motion_find(void)
 {
     Matrix world, world_before, camera;
@@ -408,16 +557,29 @@ void motion_find(void)
             far += (world[i][3] - world_before[i][3]) * (world[i][3] - world_before[i][3]);
         cut = angle < 1 + 2 * 0.8 || far > 400.0 * 400.0;          /* 37 degrees */
     }
-    if (cut)
+    if (cut) {
+        for (i = 0; i < EASED; i++)
+            eased[i].left = 0;
         return;
+    }
     make_table();
+    for (i = 0; i < EASED; i++)
+        eased[i].seen = 0;
+    for (i = 0; i < now->count; i++)
+        if (now->things[i].model && (now->things[i].site == OBJECT_SITE || now->things[i].site == FAR_SITE))
+            ease(&now->things[i], world, world_before);
+    for (i = 0; i < EASED; i++)
+        if (!eased[i].seen)
+            eased[i].left = 0;
     for (i = 0; i < now->count; i++)
         if (now->things[i].model)
             find_model(&now->things[i], camera, world, world_before);
     for (i = 0; i < quad_count; i++) {
         Quad *q = &quads[i];
         const Thing *t = q->thing >= 0 ? &now->things[q->thing] : 0, *b;
-        double x = 0, y = 0;
+        double x = 0, y = 0, by = 1;
+        if (t && t->moved)
+            move_quad(q, t);
         memcpy(q->before_x, q->x, sizeof q->x);
         memcpy(q->before_y, q->y, sizeof q->y);
         memcpy(q->before_w, q->w, sizeof q->w);
@@ -426,37 +588,36 @@ void motion_find(void)
         if (t->model) {
             if (!t->found)
                 continue;
-            for (j = 0; j < 4; j++) {
-                const double z = q->w[j], u = (q->x[j] - t->middle_x * z) / t->distance, v = (q->y[j] - t->middle_y * z) / t->distance;
-                const double c = t->back[2][0] * u + t->back[2][1] * v + t->back[2][2] * z + t->back[2][3];
-                q->before_x[j] = (float)((t->back[0][0] * u + t->back[0][1] * v + t->back[0][2] * z + t->back[0][3]) * t->distance + t->middle_x * c);
-                q->before_y[j] = (float)((t->back[1][0] * u + t->back[1][1] * v + t->back[1][2] * z + t->back[1][3]) * t->distance + t->middle_y * c);
-                q->before_w[j] = (float)c;
-            }
+            for (j = 0; j < 4; j++)
+                through(t->back, t, &q->before_x[j], &q->before_y[j], &q->before_w[j]);
             continue;
         }
         b = same_before(t);
-        if (b) {
-            x = b->place[0][3] - t->place[0][3];
-            y = b->place[1][3] - t->place[1][3];
-            if (x * x + y * y > 60.0 * 60.0 || (t->age < b->age && x * x + y * y > 12.0 * 12.0))
-                b = 0;
-        }
-        if (!b && t->kind & IN_THE_WORLD) {
+        if (t->kind & IN_THE_WORLD) {       /* where it would have been if only the camera moved */
             const double d = screen_width / 2 * 1.7320508, z = t->place[2][3];      /* a stage sees 60 degrees */
             const double u = (t->place[0][3] - screen_width / 2) * z / d, v = (t->place[1][3] - screen_height / 2) * z / d;
             const double c = camera[2][0] * u + camera[2][1] * v + camera[2][2] * z + camera[2][3];
-            if (c > 1 && z > 1) {
+            if (c > 8 && z > 8) {
                 x = (camera[0][0] * u + camera[0][1] * v + camera[0][2] * z + camera[0][3]) * d / c + screen_width / 2 - t->place[0][3];
                 y = (camera[1][0] * u + camera[1][1] * v + camera[1][2] * z + camera[1][3]) * d / c + screen_height / 2 - t->place[1][3];
             }
-            if (x * x + y * y > 60.0 * 60.0)
+            if (x * x + y * y > 400.0 * 400.0)
                 x = y = 0;
-        } else if (!b)
-            x = y = 0;
+        }
+        if (b) {                            /* near the camera all goes by fast: what it does itself counts */
+            const double u = b->place[0][3] - t->place[0][3], v = b->place[1][3] - t->place[1][3];
+            const double far = (u - x) * (u - x) + (v - y) * (v - y);
+            if (far <= 60.0 * 60.0 && (t->age >= b->age || far <= 12.0 * 12.0)) {
+                x = u;
+                y = v;
+                if (t->kind & IN_THE_WORLD && t->place[0][0] > 0)
+                    by = b->place[0][0] / t->place[0][0];
+            }
+        }
+        by = SDL_clamp(by, 0.5, 2.0);       /* its size */
         for (j = 0; j < 4; j++) {
-            q->before_x[j] += (float)x;
-            q->before_y[j] += (float)y;
+            q->before_x[j] = (float)(t->place[0][3] + x + (q->x[j] - t->place[0][3]) * by);
+            q->before_y[j] = (float)(t->place[1][3] + y + (q->y[j] - t->place[1][3]) * by);
         }
     }
 }

@@ -155,7 +155,7 @@ static void draw_model(u32 points, u32 point_count, u32 polygons, u32 polygon_co
             m[i][j] = r32s(matrix + i * 16 + j * 4);
             f[i][j] = (float)m[i][j] / 65536.0f;
         }
-    thing = moving_model(f, view.distance, view.middle_x, view.middle_y);
+    thing = moving_model(points, f, view.distance, view.middle_x, view.middle_y);
     for (i = 0; i < point_count; i++) {
         const float x = fixed(points + i * 12), y = fixed(points + i * 12 + 4), z = fixed(points + i * 12 + 8);
         out[i].x = f[0][0] * x + f[0][1] * y + f[0][2] * z + f[0][3];
@@ -266,7 +266,7 @@ static void draw_sprite(u32 c, int turned)
     const float sine = turned ? fixed(c + 28) : 0, cosine = turned ? fixed(c + 32) : 1;
     int place = direction >> 8 & 15, corner;
     const int depth = r16u(c + 6);
-    const float at[3] = { view.middle_x + fixed(c + 16), view.middle_y + fixed(c + 20), (float)depth };
+    const float at[4] = { view.middle_x + fixed(c + 16), view.middle_y + fixed(c + 20), (float)depth, scale };
     float left, top;
     Quad *q;
     u8 kind;

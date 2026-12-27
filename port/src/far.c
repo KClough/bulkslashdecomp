@@ -18,7 +18,8 @@ enum { FLAGS = 0, NUMBER = 10, SHAPE = 13, RADIUS = 14, HIGH = 16, POSITION = 20
 /* in the list: 257 numbers, then for each its kind, strength, x, y, z, argument, number (and in this the room) */
 enum { COUNT = 512, PLACES = 514, PLACE = 14, MOST = 512, PARTS = 8 };
 enum { NEW = 0, MADE, NOTHING };
-enum { AT_ONCE = 4, AGAIN = 2, WATCHED = 40 };             /* so many are made in a frame, and made again; frames that one must stand still */
+enum { AT_ONCE = 4, AGAIN = 2, WATCHED = 40, SOON = 3 };   /* so many are made in a frame, and made again; frames: that one must
+                                                            * stand still, and until the game has made its own */
 
 /* The kinds that stand where they are put. 100 more: some do, some drive off; 200 more: they face the player */
 static const u8 standing[7][16] = {
@@ -35,7 +36,7 @@ typedef struct {
     u16 model;
     s32 size;
 } Part;
-typedef struct { u8 state, count; Part parts[PARTS]; } Look;
+typedef struct { u8 state, count, near; Part parts[PARTS]; } Look;       /* near: frames that the game could have made it in */
 static Look looks[MOST];
 static int looks_stage = -1;
 
@@ -208,11 +209,18 @@ void draw_far_objects(void)
     for (i = 0; i < count; i++) {
         const u32 p = list + PLACES + (u32)i * PLACE;
         const int number = r16u(p + 12), at_x = r16s(p + 4) + 0x1000, at_z = r16s(p + 8) + 0x1000, how = stands(r16u(p) & 255);
-        if (!how || number >> 12 != r16s(stage_place(ROOM)) || r8u(stage_place(OBJECT_PLACED) + (number & 4095u)) ||
-            r16u(stage_place(STRENGTH)) < r16u(p + 2))
+        if (!how || number >> 12 != r16s(stage_place(ROOM)) || r16u(stage_place(STRENGTH)) < r16u(p + 2))
             continue;
-        if (SDL_abs((at_x >> 9) - (x >> 9)) <= 2 && SDL_abs((at_z >> 9) - (z >> 9)) <= 2)
-            continue;                           /* the game's own are here */
+        if (r8u(stage_place(OBJECT_PLACED) + (number & 4095u))) {
+            looks[i].near = SOON;
+            continue;
+        }
+        if (SDL_abs((at_x >> 9) - (x >> 9)) > 2 || SDL_abs((at_z >> 9) - (z >> 9)) > 2)
+            looks[i].near = 0;
+        else if (looks[i].near == SOON)         /* the game's own are here; it makes them a frame after the player comes near */
+            continue;
+        else
+            looks[i].near++;
         if (SDL_abs(at_x - x) > sight(distance) + SQUARE || SDL_abs(at_z - z) > sight(distance) + SQUARE)
             continue;
         if (looks[i].state == NEW && wanted) {
