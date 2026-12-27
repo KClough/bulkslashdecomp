@@ -2,20 +2,25 @@ package io.github.wootbeer.bulkslash;
 
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.content.res.Configuration;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowManager;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 import java.util.Collections;
 
@@ -69,6 +74,7 @@ public class GameActivity extends SDLActivity {
             started = true;
             crashed = LogFiles.newStart(this);
         }
+        LogFiles.note(this, "created" + (state == null ? "" : ", again") + ", " + getResources().getConfiguration());
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         fastestScreen();
@@ -138,10 +144,52 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         boolean over = isFinishing();
+        LogFiles.note(this, "destroyed, " + (over ? "over" : "not over") + ", changes " + Integer.toHexString(getChangingConfigurations()));
         super.onDestroy();
         if (over) {
             System.exit(0);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        LogFiles.note(this, "to the front");
+        super.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        LogFiles.note(this, "leaves the front");
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        LogFiles.note(this, "not seen any more");
+        super.onStop();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        LogFiles.note(this, "changed, " + now);
+        super.onConfigurationChanged(now);
+    }
+
+    /** How large Android makes the picture, and how large the screen is. */
+    @Override
+    protected SDLSurface createSDLSurface(Context context) {
+        return new SDLSurface(context) {
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                Display.Mode mode = mDisplay.getMode();
+                DisplayMetrics all = new DisplayMetrics();
+                mDisplay.getRealMetrics(all);
+                LogFiles.note(getContext(), "picture " + width + " x " + height + ", screen " + mode.getPhysicalWidth() + " x "
+                        + mode.getPhysicalHeight() + " at " + mode.getRefreshRate() + " Hz, as the app sees it " + all.widthPixels
+                        + " x " + all.heightPixels + ", " + all.densityDpi + " dpi");
+                super.surfaceChanged(holder, format, width, height);
+            }
+        };
     }
 
     @Override

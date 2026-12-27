@@ -2,13 +2,16 @@
 #extension GL_GOOGLE_include_directive : require
 #define FIRST_BUFFER 2
 #include "saturn.glsl"
-/* LEAN (vdp2_lean, for phones): without the edges drawn anew, and each part is written only once. A driver puts a copy of a function
+/* ANEW and SKY are lean ones too: with the edges drawn anew; and nothing but the sky all around.
+ * LEAN (vdp2_lean, for phones): without the edges drawn anew, and each part is written only once. A driver puts a copy of a function
  * wherever it is called; some phones' never get done with the hundreds of copies of the whole one */
 /* VDP2: the scroll screens, the turning screen, and VDP1's picture among them by priority */
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 color_out;
+#ifndef SKY
 layout(location = 1) out vec4 scene_out;    /* what shines; how much of the dot is no panel */
 layout(location = 2) out vec4 world_out;    /* the picture without the panels; how much of it is water */
+#endif
 layout(set = 2, binding = 0) uniform sampler2D sprite_color;
 layout(set = 2, binding = 1) uniform sampler2D sprite_kind;
 layout(set = 3, binding = 0) uniform Frame {
@@ -187,34 +190,33 @@ struct Layer { vec3 color; uint priority; float ratio; bool mixes; bool offset; 
 #ifdef LEAN
 /* The four in front as four variables of four words: a phone's card keeps an array of whole layers in slow memory. What only
  * the sprites or the turning screen have is kept once; the last three bits of a priority tell which it was */
-struct Small { vec3 color; uint bits; };    /* priority + 1 from bit 16 on, 0: none; the ratio from bit 8; flags */
+struct Small { vec3 color; uint bits; };    /* priority + 1 from bit 25 on, 0: none; the ratio from bit 19, flags from bit 15, the cover */
 Small small_0 = Small(vec3(0), 0u), small_1 = Small(vec3(0), 0u), small_2 = Small(vec3(0), 0u), small_3 = Small(vec3(0), 0u);
-float sprite_cover = 1.0, turning_water = 0.0;
+float turning_water = 0.0;
 vec3 sprite_shine = vec3(0);
 
 void add(Layer l)
 {
-    Small n = Small(l.color, (l.priority + 1u) << 16 | uint(l.ratio * 32.0) << 8 | (l.mixes ? 1u : 0u) | (l.offset ? 2u : 0u) |
-                    (l.second ? 4u : 0u) | (l.scene > 0.5 ? 8u : 0u));
-    uint p = n.bits >> 16;
-    if ((l.priority & 7u) == 7u) {
-        sprite_cover = l.cover;
+    Small n = Small(l.color, (l.priority + 1u) << 25 | uint(l.ratio * 32.0) << 19 | (l.mixes ? 1u << 15 : 0u) | (l.offset ? 1u << 16 : 0u) |
+                    (l.second ? 1u << 17 : 0u) | (l.scene > 0.5 ? 1u << 18 : 0u) | uint(l.cover * 32640.0 + 0.5));
+    uint p = n.bits >> 25;
+    if ((l.priority & 7u) == 7u)
         sprite_shine = l.shine;
-    } else if ((l.priority & 7u) == 5u)
+    else if ((l.priority & 7u) == 5u)
         turning_water = l.water;
-    if (p <= small_3.bits >> 16)
+    if (p <= small_3.bits >> 25)
         return;
-    if (p <= small_2.bits >> 16) {
+    if (p <= small_2.bits >> 25) {
         small_3 = n;
         return;
     }
     small_3 = small_2;
-    if (p <= small_1.bits >> 16) {
+    if (p <= small_1.bits >> 25) {
         small_2 = n;
         return;
     }
     small_2 = small_1;
-    if (p <= small_0.bits >> 16) {
+    if (p <= small_0.bits >> 25) {
         small_1 = n;
         return;
     }
@@ -226,13 +228,13 @@ Layer whole_of(Small n)
 {
     Layer l;
     l.color = n.color;
-    l.priority = (n.bits >> 16) - 1u;
-    l.ratio = float(n.bits >> 8 & 63u) / 32.0;
-    l.mixes = (n.bits & 1u) != 0u;
-    l.offset = (n.bits & 2u) != 0u;
-    l.second = (n.bits & 4u) != 0u;
-    l.scene = (n.bits & 8u) != 0u ? 1.0 : 0.0;
-    l.cover = (l.priority & 7u) == 7u ? sprite_cover : 1.0;
+    l.priority = (n.bits >> 25) - 1u;
+    l.ratio = float(n.bits >> 19 & 63u) / 32.0;
+    l.mixes = (n.bits >> 15 & 1u) != 0u;
+    l.offset = (n.bits >> 16 & 1u) != 0u;
+    l.second = (n.bits >> 17 & 1u) != 0u;
+    l.scene = (n.bits >> 18 & 1u) != 0u ? 1.0 : 0.0;
+    l.cover = float(n.bits & 0x7FFFu) / 32640.0;
     l.shine = (l.priority & 7u) == 7u ? sprite_shine : vec3(0);
     l.water = (l.priority & 7u) == 5u ? turning_water : 0.0;
     return l;
@@ -267,6 +269,9 @@ Dot scroll_dot(uint n, ivec2 whole, uint character, uint format, out bool front)
     return cells(whole, format, (character & 1u) != 0u, reg(0x30u + n * 2u), reg(0x3Au) >> (n * 2u) & 3u, map_high, 0x40u + n * 4u, 2, 2, offset, see_through, front);
 }
 
+#ifdef ANEW
+#include "drawn.glsl"
+#endif
 #ifndef LEAN
 uint drawn_layer, drawn_table, drawn_character, drawn_format;      /* what dot_color() looks at; 4: the turning screen */
 #include "drawn.glsl"
@@ -332,7 +337,44 @@ void scroll_screen(uint n, vec2 screen)
     bool front;
     float cover = 1.0;
     ivec2 whole = ivec2(floor(p));
+#ifdef ANEW
+    Dot d;
+    {                                       /* the dot itself, those around it, then the one beyond the edge */
+        Edge edge = no_dots;
+        float part = 0.0;
+        bool is_f = false;
+        for (int i = 0; i < 13; i++) {
+            bool in_front;
+            if (no_edge(edge, i))
+                break;
+            if (i == 12) {
+                part = drawn(p, size.x / float(textureSize(sprite_color, 0).x), edge, is_f);
+                if (part <= 0.0)
+                    break;
+            }
+            Dot e = scroll_dot(n, whole + around(p, i < 12 ? i : is_f ? 1 : 2), character, format, in_front);
+            if (i == 0) {
+                d = e;
+                front = in_front;
+                if (options.y != 2u)
+                    break;
+            }
+            if (i < 12)
+                next_dot(edge, i, packed_dot(e.color, e.rgb && format == 3u, e.there));
+            else if (d.there && e.there)
+                d.color = mix(d.color, e.color, part);
+            else if (d.there)
+                cover = 1.0 - part;
+            else if (e.there) {
+                d = e;
+                front = in_front;
+                cover = part;
+            }
+        }
+    }
+#else
     Dot d = scroll_dot(n, whole, character, format, front);
+#endif
 #ifndef LEAN
     if (options.y == 2u) {                  /* its edges drawn anew */
         ivec2 other;
@@ -495,8 +537,17 @@ void turning_screen(vec2 screen, vec2 seen)
 #ifdef LEAN
     {                                       /* the dot itself, then those around it */
         bool far = most > 1.0 && options.z != 0u, soft = !far && options.y != 0u;
+#ifdef ANEW
+        bool anew = soft && options.y == 2u;
+        Edge edge = no_dots;
+        soft = soft && !anew;
+#endif
         ivec2 n = far ? ivec2(clamp(ceil(vec2(length(aside), length(below))), vec2(1), vec2(5))) : ivec2(2);
         int times = far || soft ? n.x * n.y : 0;
+#ifdef ANEW
+        if (anew)
+            times = 11;
+#endif
         vec2 r = q - 0.5, f = fract(r);
         vec3 sum = vec3(0);
         float all = 0.0;
@@ -507,12 +558,32 @@ void turning_screen(vec2 screen, vec2 seen)
             if (i >= 0 && far) {
                 vec2 o = (vec2(i % n.x, i / n.x) + 0.5) / vec2(n) - 0.5;
                 place = q + aside * o.x + below * o.y;
+#ifdef ANEW
+            } else if (anew) {
+                if (no_edge(edge, i + 1))
+                    break;
+                place = floor(q) + vec2(around(q, i + 1)) + 0.5;
+#endif
             } else if (i >= 0) {
                 ivec2 o = ivec2(i & 1, i >> 1);
                 w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
                 place = floor(r) + vec2(o) + 0.5;
             }
             Dot e = turning_dot(ivec2(floor(place)), number, character, in_front);
+#ifdef ANEW
+            if (anew) {
+                next_dot(edge, i + 1, packed_dot(e.color, e.rgb && (character >> 4 & 7u) == 3u, e.there));
+                if (i >= 0) {
+                    if (i == 10) {
+                        bool is_f;
+                        float part = drawn(q, max(most, 0.02), edge, is_f);
+                        vec4 o = color_in(is_f ? edge.near.y : edge.near.z);
+                        d.color = mix(d.color, o.rgb, part * o.a);
+                    }
+                    continue;
+                }
+            }
+#endif
             if (i < 0) {
                 d = e;
                 front = in_front;
@@ -649,11 +720,17 @@ void whole_sky()
 
 void main()
 {
+#ifdef SKY
+    whole_sky();
+}
+#else
+#if !defined(LEAN)
     if (world.w == 1.0) {
         whole_sky();
         scene_out = world_out = vec4(0);
         return;
     }
+#endif
     vec2 screen = at * size.xy - sides.xz;
     vec2 seen = world.x == 1.0 ? screen : world.yz + (screen - world.yz) * world.x;
     uint calc = reg(0xECu);
@@ -780,3 +857,4 @@ void main()
     scene_out = scene;
     world_out = world;
 }
+#endif

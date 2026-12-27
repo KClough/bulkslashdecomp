@@ -21,13 +21,16 @@
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true">
 
+        <!-- Android 13 may shrink the picture of a game, or hold back its pictures a second: this game sees to that by itself -->
+        <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode" />
+
         <activity
             android:name=".GameActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|mcc|mnc|touchscreen|colorMode|fontWeightAdjustment"
             android:preferMinimalPostProcessing="true"
             android:exported="true">
             <intent-filter>

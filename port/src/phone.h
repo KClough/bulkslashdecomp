@@ -31,7 +31,8 @@ void phone_driver_works(void);                      /* pictures are shown */
 
 int phone_full_speed(int on);                       /* the card doesn't save power then, where it can be told. 1: that is new */
 int phone_at_full_speed(void);
-void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int end);    /* takes the card's own time for a picture */
+enum { PART_START, PART_SPRITES, PART_SCREEN, PART_SKY, PART_LIGHT, PART_EFFECTS, PART_END, PARTS };
+void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int part);   /* this part of the picture is drawn: when, by the card's own clock */
 void phone_say(char *text, size_t size);            /* for performance.txt */
 
 void phone_shaders_load(SDL_GPUDevice *gpu);        /* what the driver made of them, from the last start */

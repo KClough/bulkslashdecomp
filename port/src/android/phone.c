@@ -11,8 +11,8 @@
 void PDO_SetAndroidVulkanLibrary(void *handle);
 bool PDO_SetGPUVulkanPipelineCache(SDL_GPUDevice *device, const void *data, size_t size);
 size_t PDO_GetGPUVulkanPipelineCacheData(SDL_GPUDevice *device, void *data, size_t size);
-bool PDO_GPUVulkanTime(SDL_GPUDevice *device, SDL_GPUCommandBuffer *commands, int which, bool end);
-float PDO_GPUVulkanTimeTaken(SDL_GPUDevice *device, int which);
+bool PDO_GPUVulkanTime(SDL_GPUDevice *device, SDL_GPUCommandBuffer *commands, int which, int fresh);
+float PDO_GPUVulkanTimeTaken(SDL_GPUDevice *device, int from, int to);
 
 /* A static method of the activity with a text or none, that gives one back. 0: it can't be called */
 static int ask_java(const char *method, const char *arg, char *answer, size_t size)
@@ -273,33 +273,42 @@ static bool SDLCALL leaves(void *unused, SDL_Event *e)
     return true;
 }
 
-enum { TIMES_KEPT = 8 };
-static double chip_sum;
+enum { TIMES_KEPT = 8, PLACES = 8 };
+static const char *const part_names[PARTS] = { "", "sprites", "screen", "sky", "light", "effects", "rest" };
+static double chip_sum, part_sums[PARTS];
 static float chip_most;
-static int chip_count;
+static int chip_count, parts_count;
 
-void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int end)
+void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int part)
 {
-    static int now, asked[TIMES_KEPT], off;
+    static int now, asked[TIMES_KEPT], off;     /* 1: the whole picture, 2: its parts too */
+    static int all;
+    int i;
 
-    if (off)
+    if (off || (part != PART_START && part != PART_END && !all))
         return;
-    if (end) {
-        PDO_GPUVulkanTime(gpu, commands, now, true);
-        asked[now] = 1;
-        now = (now + 1) % TIMES_KEPT;
+    if (part != PART_START) {
+        PDO_GPUVulkanTime(gpu, commands, now * PLACES + part, 0);
+        if (part == PART_END) {
+            asked[now] = 1 + all;
+            now = (now + 1) % TIMES_KEPT;
+        }
         return;
     }
     if (asked[now]) {                       /* it was some pictures ago: done long since */
-        const float ms = PDO_GPUVulkanTimeTaken(gpu, now);
+        const float ms = PDO_GPUVulkanTimeTaken(gpu, now * PLACES, now * PLACES + PART_END);
         if (ms >= 0) {
             chip_sum += ms;
             chip_count++;
             chip_most = SDL_max(chip_most, ms);
             pace_chip(ms);
+            for (i = 1; i < PARTS && asked[now] == 2; i++)
+                part_sums[i] += SDL_max(PDO_GPUVulkanTimeTaken(gpu, now * PLACES + i - 1, now * PLACES + i), 0);
+            parts_count += asked[now] == 2;
         }
     }
-    off = !PDO_GPUVulkanTime(gpu, commands, now, false);
+    all = settings.performance_log;
+    off = !PDO_GPUVulkanTime(gpu, commands, now * PLACES, PLACES);
 }
 
 /* A number from a file of the system; -1: it doesn't tell */
@@ -320,9 +329,17 @@ static int number_in(const char *name)
 
 void phone_say(char *text, size_t size)
 {
+    int i;
+
     SDL_snprintf(text, size, "chip %.2f/%.2f, full speed %s, MHz %d of %d, busy %d, degrees %d", chip_count ? chip_sum / chip_count : 0,
                  chip_most, full_speed ? "asked for" : "no", number_in("clock_mhz"), number_in("max_clock_mhz"),
                  number_in("gpu_busy_percentage"), number_in("temp"));
+    for (i = 1; i < PARTS && parts_count; i++) {
+        const size_t n = SDL_strlen(text);
+        SDL_snprintf(text + n, size - n, "%s %s %.2f", i == 1 ? "; of it" : ",", part_names[i], part_sums[i] / parts_count);
+    }
+    SDL_zeroa(part_sums);
+    parts_count = 0;
     chip_sum = 0;
     chip_most = 0;
     chip_count = 0;

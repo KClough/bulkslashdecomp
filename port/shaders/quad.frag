@@ -77,6 +77,9 @@ bool plain(uint dot, out vec3 color)
     return number != 0u && !shadow;
 }
 
+#ifdef ANEW
+#include "drawn.glsl"
+#endif
 #ifndef LEAN                                /* as in vdp2.frag */
 #include "drawn.glsl"
 vec4 dot_color(ivec2 p)
@@ -159,6 +162,40 @@ void main()
             dot = part > 0.5 ? b : a;
             if (part > 0.0 && there && beyond && plain(a, c) && plain(b, d)) {
                 blend = mix(c, d, part);
+                blended = true;
+            }
+#endif
+#ifdef ANEW
+        } else if (options.y == 2u && drawing != 1u && wide < 1.0) {
+            Edge edge = no_dots;
+            uvec4 dots = uvec4(0);
+            bvec4 there = bvec4(false);
+            bool is_f = false;
+            float part = 0.0;
+            vec2 q = clamp(p, vec2(0.001), vec2(width, height) - 0.001);
+            for (int i = 0; i < 12; i++) {
+                uint d;
+                vec3 c = vec3(0);
+                if (no_edge(edge, i))
+                    break;
+                bool is = fetch(clamp(ivec2(floor(q)) + around(q, i), ivec2(0), most), d);
+                uint one = packed_dot(c, false, false);
+                if (is && plain(d, c))
+                    one = packed_dot(c, (d & 0x8000u) != 0u && (reg(0xE0u) & 32u) != 0u, true);
+                next_dot(edge, i, one);
+                bvec4 now = equal(ivec4(i), ivec4(0, 1, 2, 3));
+                dots = mix(dots, uvec4(d), now);
+                there = mix(there, bvec4(is), now);
+                if (i == 11)
+                    part = drawn(q, wide, edge, is_f);
+            }
+            uint b = is_f ? dots.y : dots.z, other = is_f ? edge.near.y : edge.near.z;
+            bool beyond = part > 0.0 && (is_f ? there.y : there.z);
+            if (part > 0.5 ? !beyond : !there.x)
+                discard;
+            dot = part > 0.5 ? b : dots.x;
+            if (part > 0.0 && there.x && beyond && edge.near.x != 0u && other != 0u) {
+                blend = mix(color_in(edge.near.x).rgb, color_in(other).rgb, part);
                 blended = true;
             }
 #endif

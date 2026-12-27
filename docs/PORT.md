@@ -34,6 +34,13 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   "card" the fences. In stages that need it Adreno chips are asked for full speed ("GPU at full speed", F1, Android).
 - A check inside the stages needs `--keys` that go through the briefing (`a` every 40 frames from 700 on); the test's
   output then says "starts stage". Without it nothing but menus was compared.
+- Phones have shaders of their own: `_lean`, `_anew` (with "Drawn" textures) and `_sky`, from the same files. In them what looks
+  up a dot is written once, in a loop, and nothing is kept in an array: both made the PC's shader several times slower there.
+  They draw the same as the PC's, but for a few dots by 2 of 255 with "Drawn".
+- performance.txt has the chip's time for each part of a picture. What a phone can't draw 120 times a second with 600 lines it
+  draws 60 times, with more lines (`pace.c`).
+- When Android takes the activity away without finishing it, the game waits for the next one
+  (`port/android/sdl/5-new-activity.patch`) instead of ending. android.txt in the shared log has what Android did with the app.
 - `port/src/android/phone.c` with `phone.h`: the disc, the drivers, the shaders' cache. `PHONE` is 1 only there.
 - The disc is copied into the app (`DiscFiles.java`): Android gives an address for a file, and a .cue couldn't find its .bin.
 - A driver is loaded before the graphics card is looked for, with libadrenotools. The file `gpu_driver_trying` lies there until 120

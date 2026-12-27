@@ -1,0 +1,79 @@
+--- a/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java
++++ b/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java
+@@ -226,6 +226,8 @@
+     protected static Thread mSDLThread;
+     protected static boolean mSDLMainFinished = false;
+     protected static boolean mActivityCreated = false;
++    /* Bulk Slash (port/android/sdl/5): Android took the activity away without finishing it, and the game waits for the next one */
++    private static boolean mKept = false;
+     private static SDLFileDialogState mFileDialogState = null;
+     protected static boolean mDispatchingKeyEvent = false;
+ 
+@@ -351,8 +353,11 @@
+         super.onCreate(savedInstanceState);
+ 
+ 
++        final boolean kept = mKept && mSDLThread != null && mSDLThread.isAlive() && !mSDLMainFinished;
++        mKept = false;
++
+         /* Control activity re-creation */
+-        if (mSDLMainFinished || mActivityCreated) {
++        if (!kept && (mSDLMainFinished || mActivityCreated)) {
+               boolean allow_recreate = SDLActivity.nativeAllowRecreateActivity();
+               if (mSDLMainFinished) {
+                   Log.v(TAG, "SDL main() finished");
+@@ -426,7 +431,7 @@
+         /* Control activity re-creation */
+         /* Robustness: check that the native code is run for the first time.
+          * (Maybe Activity was reset, but not the native code.) */
+-        {
++        if (!kept) {
+             int run_count = SDLActivity.nativeCheckSDLThreadCounter(); /* get and increment a native counter */
+             if (run_count != 0) {
+                 boolean allow_recreate = SDLActivity.nativeAllowRecreateActivity();
+@@ -440,11 +445,17 @@
+             }
+         }
+ 
+-        // Set up JNI
+-        SDL.setupJNI();
++        if (!kept) {
++            // Set up JNI
++            SDL.setupJNI();
+ 
+-        // Initialize state
+-        SDL.initialize();
++            // Initialize state
++            SDL.initialize();
++        } else {
++            mIsResumedCalled = false;
++            mHasFocus = true;
++            mNextNativeState = NativeState.PAUSED;
++        }
+ 
+         // So we can call stuff from static callbacks
+         mSingleton = this;
+@@ -485,7 +496,7 @@
+ 
+         setContentView(mLayout);
+ 
+-        setWindowStyle(false);
++        setWindowStyle(kept && mFullscreenModeActive);
+ 
+         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(this);
+ 
+@@ -699,6 +710,14 @@
+            return;
+         }
+ 
++        if (!isFinishing() && mSDLThread != null && !mSDLMainFinished) {
++            Log.v(TAG, "the game waits for the next activity");
++            mKept = true;
++            pauseNativeThread();
++            super.onDestroy();
++            return;
++        }
++
+         if (SDLActivity.mSDLThread != null) {
+ 
+             // Send Quit event to "SDLThread" thread

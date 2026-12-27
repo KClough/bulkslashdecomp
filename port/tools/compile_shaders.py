@@ -6,7 +6,8 @@ import tempfile
 
 PORT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHADERS = os.path.join(PORT, 'shaders')
-LEAN = ('quad.frag', 'vdp2.frag')      # made a second time, smaller: NAME_lean
+# made again for phones, smaller: NAME_lean and so on
+LEAN = {'quad.frag': ('lean', 'anew'), 'vdp2.frag': ('lean', 'anew', 'sky')}
 
 
 def add(out, name, to, *options):
@@ -26,8 +27,8 @@ def main():
         if not name.endswith(('.vert', '.frag')):
             continue
         add(out, name, name.replace('.', '_'))
-        if name in LEAN:
-            add(out, name, name.replace('.', '_lean_'), '-DLEAN')
+        for kind in LEAN.get(name, ()):
+            add(out, name, name.replace('.', f'_{kind}_'), *dict.fromkeys(('-DLEAN', f'-D{kind.upper()}')))
     with open(os.path.join(PORT, 'src', 'shaders.h'), 'w', newline='\n') as f:
         f.write('\n'.join(out))
 

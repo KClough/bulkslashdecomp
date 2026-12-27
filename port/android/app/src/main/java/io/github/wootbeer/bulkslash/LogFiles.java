@@ -23,16 +23,29 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * What a player can send when something is wrong: log.txt, performance.txt and settings.txt of this run and of the one before,
+ * What a player can send when something is wrong: log.txt, android.txt, performance.txt and settings.txt of this run and of the one before,
  * and what Android says about how the last runs ended.
  */
 final class LogFiles {
     private static final String TAG = "BulkSlash";
-    private static final String[] FILES = { "log.txt", "performance.txt", "settings.txt" };
+    private static final String[] FILES = { "log.txt", "android.txt", "performance.txt", "settings.txt" };
     private static final String BEFORE = "before-";
     private static final int MOST = 1 << 20;
 
     private LogFiles() {
+    }
+
+    /** What Android does with the app, into android.txt: why did it start again, how large is its picture? */
+    static void note(Context context, String what) {
+        File file = new File(context.getFilesDir(), "android.txt");
+        if (file.length() > 50000) {
+            return;
+        }
+        try (OutputStream out = new FileOutputStream(file, true)) {
+            say(out, time(System.currentTimeMillis()) + "  " + what + "\n");
+        } catch (IOException e) {
+            Log.w(TAG, "not noted", e);
+        }
     }
 
     /** Before the game writes its files anew: keeps the old ones. Did the last run crash? */

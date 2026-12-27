@@ -30,7 +30,7 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
      *fit_pipeline, *menu_pipeline, *copy_pipeline,
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
 #if PHONE                                   /* with the edges drawn anew: the others are the lean ones */
-static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2];
+static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2], *sky_pipeline;
 #endif
 /* which of the settings can be had already; on a phone some come later: see later() */
 static struct { int effects, blur, corners, glow, anew; } have = { !PHONE, !PHONE, !PHONE, !PHONE, !PHONE };
@@ -106,7 +106,7 @@ static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count, int lean)
     SDL_GPUVertexBufferDescription one = { 0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
     SDL_GPUGraphicsPipelineCreateInfo info;
     SDL_GPUColorTargetDescription to[4];
-    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = lean ? SHADER(quad_lean_frag, 1, 0, 3, 2) : SHADER(quad_frag, 1, 0, 3, 1);
+    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = lean == 2 ? SHADER(quad_anew_frag, 1, 0, 3, 2) : lean ? SHADER(quad_lean_frag, 1, 0, 3, 2) : SHADER(quad_frag, 1, 0, 3, 1);
     SDL_GPUGraphicsPipeline *made;
     int i;
 
@@ -206,7 +206,7 @@ typedef struct {
     int samplers, buffers, uniforms, count, shadow;         /* count: targets */
     SDL_GPUTextureFormat format;
     const char *name;
-    int lean;                           /* quads: the lean ones */
+    int lean;                           /* quads: 1: the lean ones, 2: with the edges drawn anew too */
 } Job;
 #define SCREEN(to, name, samplers, buffers, uniforms, format, count) \
     { &to, name, sizeof name, samplers, buffers, uniforms, count, 0, format, #name, 0 }
@@ -223,6 +223,7 @@ static const Job jobs[] = {             /* those that take longest first */
     QUADS(shadow_pipeline[0], 2, 1, PHONE), QUADS(shadow_pipeline[1], 3, 1, PHONE), QUADS(shadow_pipeline[2], 4, 1, PHONE),
 #if PHONE
     SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
+    SCREEN(sky_pipeline, vdp2_sky_frag, 2, 3, 2, output_format, 1),
 };
 static const Job effect_jobs[] = {
 #endif
@@ -236,9 +237,9 @@ static const Job effect_jobs[] = {
 };
 #if PHONE
 static const Job anew_jobs[] = {
-    SCREEN(screen_anew[0], vdp2_frag, 2, 3, 1, output_format, 1),
-    SCREEN(screen_anew[1], vdp2_frag, 2, 3, 1, output_format, 3),
-    QUADS(quad_anew[0], 2, 0, 0), QUADS(quad_anew[1], 3, 0, 0), QUADS(quad_anew[2], 4, 0, 0),
+    SCREEN(screen_anew[0], vdp2_anew_frag, 2, 3, 2, output_format, 1),
+    SCREEN(screen_anew[1], vdp2_anew_frag, 2, 3, 2, output_format, 3),
+    QUADS(quad_anew[0], 2, 0, 2), QUADS(quad_anew[1], 3, 0, 2), QUADS(quad_anew[2], 4, 0, 2),
 };
 #endif
 enum { JOBS = SDL_arraysize(jobs), WORKERS = 6 };
@@ -1005,6 +1006,9 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         }
     }
     SDL_EndGPURenderPass(pass);
+#if PHONE
+    phone_time(gpu, commands, PART_SPRITES);
+#endif
 
     vdp2_size(&frame.size[0], &frame.size[1]);
     frame.size[0] += 2 * frame.sides[0];
@@ -1023,6 +1027,9 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+#if PHONE
+    phone_time(gpu, commands, PART_SCREEN);
+#endif
 
     sky_off[0] = 0;
     if (more && mirrors() && has_water() && sky_seen(&frame.turning[1], part, &frame.world[1], &frame.world[2])) {
@@ -1037,7 +1044,11 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         SDL_PushGPUFragmentUniformData(commands, 0, &frame, sizeof frame);
         to[0].texture = sky;
         pass = SDL_BeginGPURenderPass(commands, to, 1, NULL);
+#if PHONE
+        SDL_BindGPUGraphicsPipeline(pass, sky_pipeline);
+#else
         SDL_BindGPUGraphicsPipeline(pass, screen_with(0));
+#endif
         SDL_BindGPUFragmentSamplers(pass, 0, from, 2);
         SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
@@ -1223,8 +1234,12 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     const int more = effects_wanted();
     Space s;
 
-    if (!more)
+    if (!more) {
+#if PHONE
+        phone_time(gpu, commands, PART_LIGHT);
+#endif
         return drawn;
+    }
     SDL_zero(s);
     s.screen[0] = across();
     s.screen[1] = down();
@@ -1252,6 +1267,9 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
         glow(commands, scene, near_glow, SDL_min(height, 540) / 2, 0.035f);
         glow(commands, near_glow[0], wide_glow, SDL_min(height, 540) / 8, 0.16f);
     }
+#if PHONE
+    phone_time(gpu, commands, PART_LIGHT);
+#endif
     from[0] = drawn;
     from[1] = scene;
     from[2] = targets[2];
@@ -1277,6 +1295,9 @@ static void finish(SDL_GPUCommandBuffer *commands)
     SDL_GPUTexture *from = with_effects(commands);
     struct { float size[4], look[4], lines[4]; } frame;
 
+#if PHONE
+    phone_time(gpu, commands, PART_EFFECTS);
+#endif
     SDL_zero(frame);
     frame.size[0] = (float)width;
     frame.size[1] = (float)height;
@@ -1513,7 +1534,7 @@ void render_frame(float to_now)
         make_vertices();
     }
 #if PHONE
-    phone_time(gpu, commands, 0);
+    phone_time(gpu, commands, PART_START);
 #endif
     send_all(commands);
     fresh = 0;
@@ -1522,9 +1543,12 @@ void render_frame(float to_now)
     else if (settings.show_fps)
         count_picture(commands);
     draw_all(commands);
+#if PHONE
+    phone_time(gpu, commands, PART_SKY);
+#endif
     finish(commands);
 #if PHONE
-    phone_time(gpu, commands, 1);
+    phone_time(gpu, commands, PART_END);
 #endif
     perf_add(TIME_PICTURE, from);
     if (own) {
