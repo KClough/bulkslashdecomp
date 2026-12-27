@@ -2,6 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #define FIRST_BUFFER 2
 #include "saturn.glsl"
+/* LEAN (vdp2_lean, for phones): without the edges drawn anew, and each part is written only once. A driver puts a copy of a function
+ * wherever it is called; some phones' never get done with the hundreds of copies of the whole one */
 /* VDP2: the scroll screens, the turning screen, and VDP1's picture among them by priority */
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 color_out;
@@ -210,6 +212,7 @@ Dot scroll_dot(uint n, ivec2 whole, uint character, uint format, out bool front)
     return cells(whole, format, (character & 1u) != 0u, reg(0x30u + n * 2u), reg(0x3Au) >> (n * 2u) & 3u, map_high, 0x40u + n * 4u, 2, 2, offset, see_through, front);
 }
 
+#ifndef LEAN
 uint drawn_layer, drawn_table, drawn_character, drawn_format;      /* what dot_color() looks at; 4: the turning screen */
 #include "drawn.glsl"
 vec4 dot_color(ivec2 p)
@@ -219,6 +222,7 @@ vec4 dot_color(ivec2 p)
             scroll_dot(drawn_layer, p, drawn_character, drawn_format, unused);
     return d.there ? vec4(d.color, 1) : vec4(0);
 }
+#endif
 
 void scroll_screen(uint n, vec2 screen)
 {
@@ -274,6 +278,7 @@ void scroll_screen(uint n, vec2 screen)
     float cover = 1.0;
     ivec2 whole = ivec2(floor(p));
     Dot d = scroll_dot(n, whole, character, format, front);
+#ifndef LEAN
     if (options.y == 2u) {                  /* its edges drawn anew */
         ivec2 other;
         drawn_layer = n;
@@ -294,6 +299,7 @@ void scroll_screen(uint n, vec2 screen)
             }
         }
     }
+#endif
     if (!d.there)
         return;
     uint special = reg(0xEAu) >> (n * 2u) & 3u;
@@ -431,6 +437,41 @@ void turning_screen(vec2 screen, vec2 seen)
         if (off_b) below = vec2(0);
     }
     float most = max(length(aside), length(below));
+#ifdef LEAN
+    {                                       /* the dot itself, then those around it */
+        bool far = most > 1.0 && options.z != 0u, soft = !far && options.y != 0u;
+        ivec2 n = far ? ivec2(clamp(ceil(vec2(length(aside), length(below))), vec2(1), vec2(5))) : ivec2(2);
+        int times = far || soft ? n.x * n.y : 0;
+        vec2 r = q - 0.5, f = fract(r);
+        vec3 sum = vec3(0);
+        float all = 0.0;
+        for (int i = -1; i < times; i++) {
+            vec2 place = q;
+            float w = 1.0;
+            bool in_front;
+            if (i >= 0 && far) {
+                vec2 o = (vec2(i % n.x, i / n.x) + 0.5) / vec2(n) - 0.5;
+                place = q + aside * o.x + below * o.y;
+            } else if (i >= 0) {
+                ivec2 o = ivec2(i & 1, i >> 1);
+                w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+                place = floor(r) + vec2(o) + 0.5;
+            }
+            Dot e = turning_dot(ivec2(floor(place)), number, character, in_front);
+            if (i < 0) {
+                d = e;
+                front = in_front;
+                if (!d.there)
+                    return;
+            } else if (e.there) {
+                sum += e.color * w;
+                all += w;
+            }
+        }
+        if (all > 0.0)
+            d.color = sum / all;
+    }
+#else
     if (most > 1.0 && options.z != 0u) {                       /* far away: many of its dots for one */
         ivec2 n = ivec2(clamp(ceil(vec2(length(aside), length(below))), vec2(1), vec2(5)));
         vec3 sum = vec3(0);
@@ -480,6 +521,7 @@ void turning_screen(vec2 screen, vec2 seen)
             d.color = sum / all;
     } else
         d = turning_dot(ivec2(floor(q)), number, character, front);
+#endif
     if (!d.there)
         return;
     if ((reg(0xEAu) >> 8 & 3u) != 0u)

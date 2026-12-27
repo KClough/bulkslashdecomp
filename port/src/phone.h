@@ -1,0 +1,35 @@
+/* What only Android has (android/phone.c): the disc's image comes from the system's file window, and Vulkan drivers can be chosen */
+#ifndef PHONE_H
+#define PHONE_H
+
+#ifdef __ANDROID__
+#define PHONE 1
+#endif
+#ifndef PHONE
+#define PHONE 0
+#endif
+
+#if PHONE
+#include <SDL3/SDL.h>
+
+enum { DRIVERS = 6, DRIVER_NAME = 49 };
+
+const char *phone_disc(const char *chosen);         /* copies what was chosen, a line each, into the app; the image, or NULL and SDL_GetError() */
+void phone_forget_disc(void);                       /* the next start asks again */
+
+int phone_drivers(char names[DRIVERS][DRIVER_NAME]);    /* those that are installed */
+const char *phone_driver(void);                     /* the chosen one, "": the phone's own. Another one is used from the next start on */
+void phone_driver_choose(const char *name);
+void phone_driver_install(void);                    /* opens the system's file window */
+const char *phone_driver_said(void);                /* how that went, or NULL */
+void phone_events(void);
+
+void phone_driver_load(void);                       /* before the graphics card is looked for */
+void phone_driver_device(void);                     /* now it is */
+const char *phone_card(const char *name);           /* what the graphics card is called: other drivers are for Adreno only */
+void phone_driver_works(void);                      /* pictures are shown */
+
+void phone_shaders_load(SDL_GPUDevice *gpu);        /* what the driver made of them, from the last start */
+void phone_shaders_save(SDL_GPUDevice *gpu);
+#endif
+#endif

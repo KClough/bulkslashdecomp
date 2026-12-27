@@ -24,6 +24,24 @@ program is built in Docker in Valve's Steam Runtime 3, with glibc 2.31: one buil
 one. SDL is in both programs, and loads what there is of X11, Wayland, PipeWire, PulseAudio and ALSA by itself; the script
 stops if a program needs any library that a player may not have. The version is in `port/CMakeLists.txt`.
 
+**Android** (`port/android`, arm64, Android 11 or newer): `python3 port/tools/package.py android` needs git, a JDK of 17 or newer
+and `ANDROID_HOME` with NDK 28.2.13676358 and CMake 3.31.6. It fetches SDL and libadrenotools into `build/release/android`, puts
+the changes in `port/android/sdl` into SDL and starts Gradle. Run `translate.py` first. Without `port/android/keystore.properties`
+it makes the test app (`….bulkslash.test`, with a key of this computer: one from another computer can't replace it). It is SDL
+3.4.16 there, not 3.2.20: with 3.2 the game can't go on once Android took its window away.
+- `port/src/android/phone.c` with `phone.h`: the disc, the drivers, the shaders' cache. `PHONE` is 1 only there.
+- The disc is copied into the app (`DiscFiles.java`): Android gives an address for a file, and a .cue couldn't find its .bin.
+- A driver is loaded before the graphics card is looked for, with libadrenotools. The file `gpu_driver_trying` lies there until 120
+  pictures were shown: if it is still there at the next start, the phone's own driver is used again.
+- Mali and Samsung's Xclipse: a driver copies each function to where it is called, and "Drawn" textures called the whole of VDP2
+  some 26 times. The phones' shaders are made without it (`LEAN`, `*_lean_frag`), with the same picture to the dot; Arm's offline
+  compiler takes 0.6 s instead of 6 for a Mali-G52. Only what the game needs is made before it starts; the effects, and the shaders
+  for "Drawn" when it is chosen, are made while it plays (`later()` in render.c). One that a driver refuses or never finishes is
+  left out. `log.txt` has the time of each. Depth clamping, anisotropy and the like, which older Mali lack, are not asked for.
+- In the background SDL stops the game; when it is back, the settings are open.
+- What a player shares (press long on the icon) is `log.txt`, `performance.txt` and `settings.txt` of the last two runs and what
+  Android says about their ends.
+
 ## Running
 `bulkslash DISC.chd` (or .cue, .bin, .iso), Japanese or with the English patch 1.001: the same program plays both. With a
 `.bin` alone there is no CD music: name the `.cue`.
@@ -207,7 +225,8 @@ In the pilot build, `--hash N` prints a sum of the game's variables every N fram
 - [x] `.chd` images: LZMA, deflate, FLAC (all that `chdman` makes at first; not Zstandard)
 - [x] Windows, 64 bits. Under Wine all seven stages, pictures, sound, films and saves are the same as on Linux, byte for
       byte. Not tried yet: a real Windows with a real graphics card and pad
-- [ ] Steam Deck, Android
+- [ ] Steam Deck
+- [ ] Android: builds; to be tried on a device. Buttons on the screen
 - [x] The modern features above, and a settings menu. Not tried yet: a real graphics card's speed, monitors over 60 Hz
 - [x] Choosing keys, mouse and pad buttons; rumble. Tried with a made-up pad, not with a real one
 

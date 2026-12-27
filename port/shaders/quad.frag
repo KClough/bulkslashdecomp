@@ -77,6 +77,7 @@ bool plain(uint dot, out vec3 color)
     return number != 0u && !shadow;
 }
 
+#ifndef LEAN                                /* as in vdp2.frag */
 #include "drawn.glsl"
 vec4 dot_color(ivec2 p)
 {
@@ -86,6 +87,7 @@ vec4 dot_color(ivec2 p)
         p = clamp(p, ivec2(0), ivec2(width - 1, height - 1));
     return fetch(p, d) && plain(d, c) ? vec4(c, 1) : vec4(0);
 }
+#endif
 
 vec3 film_dot(ivec2 p)
 {
@@ -144,6 +146,7 @@ void main()
                     blend += film_dot(first + ivec2(i & 3, i >> 2) - 1) * wx[i & 3] * wy[i >> 2];
                 blend = clamp(blend, 0.0, 1.0);
             }
+#ifndef LEAN
         } else if (options.y == 2u && drawing != 1u && wide < 1.0) {   /* its edges drawn anew */
             ivec2 other, own = clamp(ivec2(floor(p)), ivec2(0), most);
             float part = drawn(clamp(p, vec2(0.001), vec2(width, height) - 0.001), wide, other);
@@ -158,6 +161,7 @@ void main()
                 blend = mix(c, d, part);
                 blended = true;
             }
+#endif
         } else if (options.y != 0u && drawing != 1u) {  /* between four dots */
             vec2 q = p - 0.5, f = fract(q);
             ivec2 first = ivec2(floor(q));

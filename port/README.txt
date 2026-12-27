@@ -1,4 +1,4 @@
-BULK SLASH - Windows, Linux and Steam Deck, 64 bits
+BULK SLASH - Windows, Linux, Steam Deck and Android, 64 bits
 
 Bring your own copy of the game: no game files are included. The image of your
 disc can be .chd, .cue, .iso or .bin; Japanese, or with the English patch 1.001.
@@ -20,6 +20,20 @@ STEAM DECK
 2. In Steam: Games, "Add a Non-Steam Game to My Library", Browse, bulkslash.
 3. Start it from Desktop or Game Mode. No Proton is needed.
 The View button opens the settings.
+
+ANDROID
+Android 11 or newer, 64 bits, with Vulkan 1.1, and a controller: there are no
+buttons on the screen yet.
+1. Install the .apk and start it. It asks for the image of your disc and copies
+   it into the app: best a .chd (one file). Of a .cue, choose it and all of its
+   .bin files together (press long on the first).
+2. Select, or Android's Back, opens the settings.
+Page Android there: another disc, and other graphics drivers for Adreno
+(Turnip), a .zip as they come; Mali and Samsung's Xclipse can't change theirs.
+A driver is used from the next start on. If the game doesn't come up with it,
+start it again: the phone's own is back.
+Something wrong? Press long on the app's icon, "Share log".
+Removing the app removes its saves too.
 
 F1 (or the pad's Back button)  settings, for keys, pad or mouse
 F11                            full screen

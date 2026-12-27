@@ -1,0 +1,277 @@
+/* Android: see phone.h. The Java side is android/app/src/main/java. The drivers' part is as in Orta Recomp */
+#include <jni.h>
+#include <string.h>
+#include "../phone.h"
+#include "../main.h"
+#include "gpu_driver.h"
+
+/* from android/sdl/, changes to SDL */
+void PDO_SetAndroidVulkanLibrary(void *handle);
+bool PDO_SetGPUVulkanPipelineCache(SDL_GPUDevice *device, const void *data, size_t size);
+size_t PDO_GetGPUVulkanPipelineCacheData(SDL_GPUDevice *device, void *data, size_t size);
+
+/* A static method of the activity with a text or none, that gives one back. 0: it can't be called */
+static int ask_java(const char *method, const char *arg, char *answer, size_t size)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass class = activity ? (*env)->GetObjectClass(env, activity) : NULL;
+    jmethodID id = class ? (*env)->GetStaticMethodID(env, class, method, arg ? "(Ljava/lang/String;)Ljava/lang/String;" :
+                                                    "()Ljava/lang/String;") : NULL;
+    jstring text = NULL, back = NULL;
+    int ok = 0;
+
+    answer[0] = 0;
+    if (id && arg)
+        text = (*env)->NewStringUTF(env, arg);
+    if (id)
+        back = arg ? (jstring)(*env)->CallStaticObjectMethod(env, class, id, text) :
+                     (jstring)(*env)->CallStaticObjectMethod(env, class, id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        back = NULL;
+    }
+    if (back) {
+        const char *s = (*env)->GetStringUTFChars(env, back, NULL);
+        if (s) {
+            SDL_strlcpy(answer, s, size);
+            (*env)->ReleaseStringUTFChars(env, back, s);
+            ok = 1;
+        }
+        (*env)->DeleteLocalRef(env, back);
+    }
+    if (text)
+        (*env)->DeleteLocalRef(env, text);
+    if (class)
+        (*env)->DeleteLocalRef(env, class);
+    if (activity)
+        (*env)->DeleteLocalRef(env, activity);
+    return ok;
+}
+
+/* ---- the disc ---- */
+
+const char *phone_disc(const char *chosen)
+{
+    static char answer[2048];
+
+    if (!ask_java("copyDisc", chosen, answer, sizeof answer))
+        SDL_SetError("The files can't be copied");
+    else if (!SDL_strncmp(answer, "ok:", 3))
+        return answer + 3;
+    else
+        SDL_SetError("%s", SDL_strncmp(answer, "error:", 6) ? answer : answer + 6);
+    return NULL;
+}
+
+void phone_forget_disc(void)
+{
+    char path[2100];
+
+    SDL_snprintf(path, sizeof path, "%sdisc.txt", save_folder());
+    SDL_RemovePath(path);
+}
+
+/* ---- Vulkan drivers: gpu_drivers/NAME/ has the files, and library.txt says which of them it is ---- */
+
+static char wanted[DRIVER_NAME];
+static int wanted_read, tried;
+static SDL_Mutex *lock;
+static char picked[2048], said[200];        /* picked: by the system's window, on its own thread */
+
+static void file_of(char *path, size_t size, const char *name) { SDL_snprintf(path, size, "%s%s", save_folder(), name); }
+
+const char *phone_driver(void)
+{
+    if (!wanted_read) {
+        char path[2100], *text;
+        file_of(path, sizeof path, "gpu_driver.txt");
+        text = SDL_LoadFile(path, NULL);
+        SDL_strlcpy(wanted, text ? text : "", sizeof wanted);
+        SDL_free(text);
+        wanted_read = 1;
+    }
+    return wanted;
+}
+
+void phone_driver_choose(const char *name)
+{
+    char path[2100];
+
+    SDL_strlcpy(wanted, name, sizeof wanted);
+    wanted_read = 1;
+    file_of(path, sizeof path, "gpu_driver.txt");
+    SDL_SaveFile(path, wanted, SDL_strlen(wanted));
+}
+
+int phone_drivers(char names[DRIVERS][DRIVER_NAME])
+{
+    char path[2100], **all;
+    int i, count = 0, n = 0;
+
+    file_of(path, sizeof path, "gpu_drivers");
+    all = SDL_GlobDirectory(path, "*/library.txt", 0, &count);
+    for (i = 0; all && i < count && n < DRIVERS; i++)
+        if (all[i][0] != '.') {
+            SDL_strlcpy(names[n], all[i], DRIVER_NAME);
+            names[n][strcspn(names[n], "/")] = 0;
+            n++;
+        }
+    SDL_free(all);
+    return n;
+}
+
+static void SDLCALL driver_picked(void *unused, const char *const *files, int filter)
+{
+    (void)unused;
+    (void)filter;
+    SDL_LockMutex(lock);
+    if (files && files[0])
+        SDL_strlcpy(picked, files[0], sizeof picked);
+    else if (!files)
+        SDL_strlcpy(said, "No window for choosing a file can be opened", sizeof said);
+    SDL_UnlockMutex(lock);
+}
+
+static char card[200];
+
+const char *phone_card(const char *name)
+{
+    SDL_strlcpy(card, name, sizeof card);
+    return card;
+}
+
+void phone_driver_install(void)
+{
+    if (!SDL_strcasestr(card, "adreno") && !SDL_strcasestr(card, "turnip") && !phone_driver()[0]) {
+        SDL_snprintf(said, sizeof said, "Only for Adreno, this is %s", card);
+        return;
+    }
+    if (!lock)
+        lock = SDL_CreateMutex();
+    said[0] = 0;
+    SDL_ShowOpenFileDialog(driver_picked, NULL, NULL, NULL, 0, NULL, false);
+}
+
+const char *phone_driver_said(void) { return said[0] ? said : NULL; }
+
+void phone_events(void)
+{
+    char from[2048], answer[600];
+
+    if (!lock)
+        return;
+    SDL_LockMutex(lock);
+    SDL_strlcpy(from, picked, sizeof from);
+    picked[0] = 0;
+    SDL_UnlockMutex(lock);
+    if (!from[0])
+        return;
+    if (!ask_java("installDriver", from, answer, sizeof answer))
+        SDL_strlcpy(said, "It can't be installed", sizeof said);
+    else if (!SDL_strncmp(answer, "ok:", 3)) {
+        phone_driver_choose(answer + 3);
+        SDL_strlcpy(said, "Installed. Quit and start again to use it", sizeof said);
+    } else
+        SDL_snprintf(said, sizeof said, "Not installed: %s", SDL_strncmp(answer, "error:", 6) ? answer : answer + 6);
+    log_line("driver: %s (%s)", said, answer);
+}
+
+static void guard(char *path, size_t size) { file_of(path, size, "gpu_driver_trying"); }
+
+void phone_driver_load(void)
+{
+    char trying[2100], in[2100], other[2200], hooks[1024], why[1200], *library;
+    void *vulkan = NULL;
+
+    if (!phone_driver()[0])
+        return;
+    guard(trying, sizeof trying);
+    if (!gpu_driver_guard_begin(trying)) {
+        log_line("driver %s: the last start with it did not come through", wanted);
+        gpu_driver_guard_end(trying);
+        phone_driver_choose("");
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Bulk Slash", "The graphics driver you chose did not work at the last "
+            "start. The phone's own one is used again.\n\nYou can choose another one in the settings, page Android.", NULL);
+        return;
+    }
+    SDL_snprintf(in, sizeof in, "%sgpu_drivers/%s/", save_folder(), wanted);
+    SDL_snprintf(other, sizeof other, "%slibrary.txt", in);
+    library = SDL_LoadFile(other, NULL);
+    file_of(other, sizeof other, "gpu_drivers/tmp/");
+    SDL_CreateDirectory(other);
+    if (!library)
+        SDL_strlcpy(why, "it is not installed", sizeof why);
+    else if (!ask_java("nativeLibraryDir", NULL, hooks, sizeof hooks - 1) || !hooks[0])
+        SDL_strlcpy(why, "where the app's libraries are isn't known", sizeof why);
+    else {
+        library[strcspn(library, "\r\n")] = 0;
+        SDL_strlcat(hooks, "/", sizeof hooks);
+        vulkan = gpu_driver_open(in, library, hooks, other, why, sizeof why);
+    }
+    SDL_free(library);
+    if (vulkan) {
+        PDO_SetAndroidVulkanLibrary(vulkan);
+        tried = 1;
+        log_line("driver %s is used", wanted);
+    } else {
+        log_line("driver %s: %s. The phone's own one is used", wanted, why);
+        SDL_snprintf(said, sizeof said, "%s is not used, see the log", wanted);
+    }
+    gpu_driver_guard_end(trying);           /* it was opened; the pictures follow */
+}
+
+void phone_driver_device(void)
+{
+    char trying[2100];
+
+    guard(trying, sizeof trying);
+    if (tried)
+        gpu_driver_guard_begin(trying);
+}
+
+void phone_driver_works(void)
+{
+    char trying[2100];
+
+    guard(trying, sizeof trying);
+    if (tried)
+        gpu_driver_guard_end(trying);
+    tried = 0;
+}
+
+/* ---- what the driver made of the shaders: it takes long, and most phones don't keep it ---- */
+
+static int kept;                            /* there is a cache */
+static size_t kept_size;
+
+void phone_shaders_load(SDL_GPUDevice *gpu)
+{
+    char path[2100];
+    void *data;
+
+    file_of(path, sizeof path, "shaders.cache");
+    data = SDL_LoadFile(path, &kept_size);
+    if (!data)
+        kept_size = 0;
+    kept = PDO_SetGPUVulkanPipelineCache(gpu, data, kept_size);
+    log_line("shaders kept from before: %d KB", (int)(kept_size / 1024));
+    SDL_free(data);
+}
+
+void phone_shaders_save(SDL_GPUDevice *gpu)
+{
+    char path[2100], next[2110];
+    size_t size = kept ? PDO_GetGPUVulkanPipelineCacheData(gpu, NULL, 0) : 0;
+    void *data = size && size != kept_size ? SDL_malloc(size) : NULL;
+
+    if (!data)
+        return;
+    size = PDO_GetGPUVulkanPipelineCacheData(gpu, data, size);
+    file_of(path, sizeof path, "shaders.cache");
+    SDL_snprintf(next, sizeof next, "%s.new", path);
+    if (size && SDL_SaveFile(next, data, size))
+        SDL_RenamePath(next, path);
+    log_line("shaders kept: %d KB", (int)(size / 1024));
+    SDL_free(data);
+}

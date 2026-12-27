@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "main.h"
+#include "phone.h"
 #include "game.h"
 #include "shaders.h"
 
@@ -28,6 +29,11 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
     /* 1: with what the effects need, 2: and motion blur */
      *fit_pipeline, *menu_pipeline, *copy_pipeline,
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
+#if PHONE                                   /* with the edges drawn anew: the others are the lean ones */
+static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2];
+#endif
+/* which of the settings can be had already; on a phone some come later: see later() */
+static struct { int effects, blur, corners, glow, anew; } have = { !PHONE, !PHONE, !PHONE, !PHONE, !PHONE };
 static SDL_GPUBuffer *vdp1_buffer, *vdp2_buffer, *rest_buffer, *vertex_buffer;
 static SDL_GPUTransferBuffer *upload, *rest_upload;
 static SDL_GPUTexture *targets[4], *drawn, *scene, *world, *sky, *effects, *blurred, *corners, *near_glow[2], *wide_glow[2];
@@ -87,7 +93,7 @@ static SDL_GPUBuffer *buffer(Uint32 size, SDL_GPUBufferUsageFlags usage)
 }
 
 /* For 2 to 4 of the targets; a shadow makes what is there darker */
-static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count)
+static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count, int lean)
 {
     static const SDL_GPUVertexAttribute attributes[] = {
         { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
@@ -100,7 +106,7 @@ static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count)
     SDL_GPUVertexBufferDescription one = { 0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
     SDL_GPUGraphicsPipelineCreateInfo info;
     SDL_GPUColorTargetDescription to[4];
-    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = SHADER(quad_frag, 1, 0, 3, 1);
+    SDL_GPUShader *v = SHADER(quad_vert, 0, 0, 0, 0), *f = lean ? SHADER(quad_lean_frag, 1, 0, 3, 1) : SHADER(quad_frag, 1, 0, 3, 1);
     SDL_GPUGraphicsPipeline *made;
     int i;
 
@@ -132,7 +138,7 @@ static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count)
         for (i = 1; i < 4; i++)
             to[i].blend_state.enable_color_write_mask = true;   /* and nothing is written */
     }
-    made = check(SDL_CreateGPUGraphicsPipeline(gpu, &info), "The graphics card can't draw this");
+    made = SDL_CreateGPUGraphicsPipeline(gpu, &info);
     SDL_ReleaseGPUShader(gpu, v);
     SDL_ReleaseGPUShader(gpu, f);
     return made;
@@ -146,6 +152,7 @@ static SDL_GPUGraphicsPipeline *screen_wide(SDL_GPUShader *f, SDL_GPUTextureForm
     SDL_GPUGraphicsPipeline *made;
 
     SDL_zero(info);
+    info.rasterizer_state.enable_depth_clip = true;         /* some phones can't do without */
     SDL_zeroa(to);
     to[0].format = to[1].format = to[2].format = format;
     if (over) {                             /* what is there shows through it */
@@ -161,7 +168,7 @@ static SDL_GPUGraphicsPipeline *screen_wide(SDL_GPUShader *f, SDL_GPUTextureForm
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.target_info.color_target_descriptions = to;
     info.target_info.num_color_targets = (Uint32)count;
-    made = check(SDL_CreateGPUGraphicsPipeline(gpu, &info), "The graphics card can't draw this");
+    made = SDL_CreateGPUGraphicsPipeline(gpu, &info);
     SDL_ReleaseGPUShader(gpu, v);
     SDL_ReleaseGPUShader(gpu, f);
     return made;
@@ -198,21 +205,42 @@ typedef struct {
     size_t size;
     int samplers, buffers, uniforms, count, shadow;         /* count: targets */
     SDL_GPUTextureFormat format;
+    const char *name;
+    int lean;                           /* quads: the lean ones */
 } Job;
 #define SCREEN(to, name, samplers, buffers, uniforms, format, count) \
-    { &to, name, sizeof name, samplers, buffers, uniforms, count, 0, format }
+    { &to, name, sizeof name, samplers, buffers, uniforms, count, 0, format, #name, 0 }
+#define QUADS(to, count, shadow, lean) { &to, NULL, 0, 0, 3, 1, count, shadow, 0, #to, lean }
+#if PHONE
+#define VDP2 vdp2_lean_frag
+#else
+#define VDP2 vdp2_frag
+#endif
 static const Job jobs[] = {             /* those that take longest first */
-    SCREEN(screen_pipeline[0], vdp2_frag, 2, 3, 1, output_format, 1),
-    SCREEN(screen_pipeline[1], vdp2_frag, 2, 3, 1, output_format, 3),
-    { &quad_pipeline[0], NULL, 0, 0, 3, 1, 2, 0, 0 }, { &quad_pipeline[1], NULL, 0, 0, 3, 1, 3, 0, 0 },
-    { &quad_pipeline[2], NULL, 0, 0, 3, 1, 4, 0, 0 }, { &shadow_pipeline[0], NULL, 0, 0, 3, 1, 2, 1, 0 },
-    { &shadow_pipeline[1], NULL, 0, 0, 3, 1, 3, 1, 0 }, { &shadow_pipeline[2], NULL, 0, 0, 3, 1, 4, 1, 0 },
+    SCREEN(screen_pipeline[0], VDP2, 2, 3, 1, output_format, 1),
+    SCREEN(screen_pipeline[1], VDP2, 2, 3, 1, output_format, 3),
+    QUADS(quad_pipeline[0], 2, 0, PHONE), QUADS(quad_pipeline[1], 3, 0, PHONE), QUADS(quad_pipeline[2], 4, 0, PHONE),
+    QUADS(shadow_pipeline[0], 2, 1, PHONE), QUADS(shadow_pipeline[1], 3, 1, PHONE), QUADS(shadow_pipeline[2], 4, 1, PHONE),
+#if PHONE
+    SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
+};
+static const Job effect_jobs[] = {
+#endif
     SCREEN(effects_pipeline, effects_frag, 8, 0, 1, output_format, 1),
     SCREEN(blur_pipeline, blur_frag, 6, 0, 1, output_format, 1),
+#if !PHONE
     SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
+#endif
     SCREEN(corners_pipeline, corners_frag, 1, 0, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 1),
     SCREEN(shine_pipeline, glow_frag, 1, 0, 1, GLOW, 1),
 };
+#if PHONE
+static const Job anew_jobs[] = {
+    SCREEN(screen_anew[0], vdp2_frag, 2, 3, 1, output_format, 1),
+    SCREEN(screen_anew[1], vdp2_frag, 2, 3, 1, output_format, 3),
+    QUADS(quad_anew[0], 2, 0, 0), QUADS(quad_anew[1], 3, 0, 0), QUADS(quad_anew[2], 4, 0, 0),
+};
+#endif
 enum { JOBS = SDL_arraysize(jobs), WORKERS = 6 };
 static SDL_AtomicInt jobs_taken, jobs_made, jobs_done;      /* jobs_done: tried out too */
 static SDL_AtomicInt may_show;          /* the card has nothing to do: the window can be drawn to without waiting */
@@ -281,19 +309,84 @@ static void try_out(const Job *job)
         SDL_ReleaseGPUBuffer(gpu, corner);
 }
 
+static SDL_GPUGraphicsPipeline *do_job(const Job *job)
+{
+    const Uint64 from = SDL_GetTicks();
+    SDL_GPUGraphicsPipeline *made = job->code ?
+        screen_wide(shader(job->code, job->size, 1, job->samplers, job->buffers, job->uniforms), job->format, 0, job->count) :
+        make_quads(job->shadow, job->count, job->lean);
+
+    if (PHONE)                              /* for the log a player sends: which one a phone can't do */
+        log_line("%s, %d: %d ms%s%s", job->name, job->count, (int)(SDL_GetTicks() - from), made ? "" : ", failed: ",
+                 made ? "" : SDL_GetError());
+    return made;
+}
+
 static int SDLCALL work(void *data)
 {
     int i;
 
     (void)data;
     while ((i = SDL_AddAtomicInt(&jobs_taken, 1)) < JOBS) {
-        const Job *job = &jobs[i];
-        *job->to = job->code ? screen_wide(shader(job->code, job->size, 1, job->samplers, job->buffers, job->uniforms),
-                                           job->format, 0, job->count) : make_quads(job->shadow, job->count);
+        *jobs[i].to = check(do_job(&jobs[i]), "The graphics card can't draw this");
         SDL_AddAtomicInt(&jobs_made, 1);
     }
     return 0;
 }
+
+#if PHONE
+/* What the game can do without is made while it plays: some phones' drivers take very long over a shader, or never come
+ * back from one, or refuse it. What isn't there is left out */
+static SDL_AtomicInt later_works;           /* 1: a thread is at it */
+
+static int SDLCALL later(void *what)
+{
+    const int anew = what != NULL, n = anew ? SDL_arraysize(anew_jobs) : SDL_arraysize(effect_jobs);
+    int i;
+
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    for (i = 0; i < n; i++) {
+        const Job *job = anew ? &anew_jobs[i] : &effect_jobs[i];
+        SDL_SetAtomicPointer((void **)job->to, do_job(job));
+    }
+    SDL_SetAtomicInt(&later_works, 0);
+    return 0;
+}
+
+static int there(SDL_GPUGraphicsPipeline **p) { return SDL_GetAtomicPointer((void **)p) != NULL; }
+
+/* Before each picture: they don't change while it is drawn */
+static void look(void)
+{
+    static int asked, asked_anew, saved = 1;
+    SDL_Thread *t = NULL;
+
+    have.effects = there(&effects_pipeline);
+    have.blur = there(&blur_pipeline);
+    have.corners = there(&corners_pipeline);
+    have.glow = there(&shine_pipeline);
+    have.anew = there(&quad_anew[0]) && there(&quad_anew[1]) && there(&quad_anew[2]) && there(&screen_anew[0]) &&
+                there(&screen_anew[1]);
+    if (SDL_GetAtomicInt(&later_works))
+        return;
+    if (!saved) {                           /* not while one is made: some drivers crash */
+        phone_shaders_save(gpu);
+        saved = 1;
+    }
+    if (!asked || (settings.smooth_textures == 2 && !asked_anew)) {
+        SDL_SetAtomicInt(&later_works, 1);
+        t = SDL_CreateThread(later, "shaders", asked ? &have : NULL);
+        if (asked)
+            asked_anew = 1;
+        asked = 1;
+        saved = 0;
+        if (t)
+            SDL_DetachThread(t);
+        else
+            SDL_SetAtomicInt(&later_works, 0);
+    }
+}
+#endif
 
 static int SDLCALL try_all(void *data)
 {
@@ -334,7 +427,27 @@ static void show_loading(float done)
 
 int render_start(void)
 {
+#if PHONE                                   /* some lack what SDL asks for by itself, and nothing here needs */
+    const SDL_PropertiesID p = SDL_CreateProperties();
+
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+    phone_driver_device();
+    gpu = SDL_CreateGPUDeviceWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (gpu) {
+        const SDL_PropertiesID is = SDL_GetGPUDeviceProperties(gpu);
+        log_line("graphics card %s, driver %s %s", phone_card(SDL_GetStringProperty(is, SDL_PROP_GPU_DEVICE_NAME_STRING, "?")),
+                 SDL_GetStringProperty(is, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "?"),
+                 SDL_GetStringProperty(is, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, "?"));
+        phone_shaders_load(gpu);
+    }
+#else
     gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
+#endif
     return gpu != NULL;
 }
 
@@ -343,7 +456,8 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     SDL_GPUSamplerCreateInfo nearest;
     SDL_GPUTransferBufferCreateInfo t;
     SDL_Thread *workers[WORKERS + 1];
-    const int count = SDL_clamp(SDL_GetNumLogicalCPUCores() - 1, 1, WORKERS);
+    const int count = PHONE ? 2 :      /* Turnip needs much memory for each */
+                      SDL_clamp(SDL_GetNumLogicalCPUCores() - 1, 1, WORKERS);
     const Uint64 began = SDL_GetTicks();
     int i;
 
@@ -366,9 +480,10 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     upload = check(SDL_CreateGPUTransferBuffer(gpu, &t), "Not enough video memory");
     t.size = FILM_ROOM * 4;
     rest_upload = check(SDL_CreateGPUTransferBuffer(gpu, &t), "Not enough video memory");
-    menu_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), output_format, 1, 1);
+    menu_pipeline = check(screen_wide(SHADER(copy_frag, 1, 1, 0, 0), output_format, 1, 1), "The graphics card can't draw this");
     if (window)
-        copy_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1);
+        copy_pipeline = check(screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1),
+                              "The graphics card can't draw this");
     SDL_SetAtomicInt(&may_show, 1);
     for (i = 0; i <= count; i++) {
         workers[i] = SDL_CreateThread(i < count ? work : try_all, "shaders", NULL);
@@ -387,6 +502,9 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     }
     for (i = 0; i <= count; i++)
         SDL_WaitThread(workers[i], NULL);
+#if PHONE
+    phone_shaders_save(gpu);
+#endif
     if (window)
         pace_begin(gpu);
     return 1;
@@ -448,7 +566,7 @@ static void set_size(int w, int h)
 {
     static const int lines[] = { 0, 0, 480, 720, 1080, 1440, 2160, 2880, 4320 };
     static int asked_x, asked_y;
-    int times = settings.sampling, x = w, y = h, at_once = !window || !drawn;
+    int lowest, times = settings.sampling, x = w, y = h, at_once = !window || !drawn;
 
     if (w < 1 || h < 1)
         return;
@@ -474,10 +592,12 @@ static void set_size(int w, int h)
     }
     asked_x = x;
     asked_y = y;
-    least = y > h ? (float)h / (float)y : 1;
+    /* a phone's dots are small, and its card is slow: fewer lines than it has are better than fewer pictures */
+    lowest = PHONE ? SDL_min(h, 600) : h;
+    least = y > lowest ? (float)lowest / (float)y : 1;
     if (pace_stage())                       /* the game loads: nobody sees that it takes a moment */
         at_once = 1;
-    if (pace_ease() < 1 && y > h) {
+    if (pace_ease() < 1 && least < 1) {
         const float by = SDL_max(pace_ease(), least);
         x = (int)lroundf((float)x * by);
         y = (int)lroundf((float)y * by);
@@ -580,15 +700,18 @@ static int mirrors(void)
     return what[stage_number] == 1 ? settings.water : settings.floors;
 }
 
+static int glow_on(void) { return have.glow ? settings.glow : 0; }
+static int corners_on(void) { return have.corners ? settings.corners : 0; }
+
 static int has_water(void) { return stage_number == 0 || stage_number == 5; }
 
 static int effects_wanted(void)
 {
-    if (stage_number < 0)
+    if (stage_number < 0 || !have.effects)
         return 0;
-    if (settings.motion_blur && !motion_cut())
+    if (settings.motion_blur && have.blur && !motion_cut())
         return 2;
-    return settings.glow || settings.corners || settings.explosion_light || mirrors();
+    return glow_on() || corners_on() || settings.explosion_light || mirrors();
 }
 
 /* whole: as it is at the end of the game's frame, q: as it is shown */
@@ -811,6 +934,15 @@ static void vdp2_size(float *w, float *h)
 
 static float sky_off[3];                    /* 1: there is a picture of the sky; how far it is from whole dots */
 
+#if PHONE
+static int anew(void) { return have.anew && settings.smooth_textures == 2; }
+static SDL_GPUGraphicsPipeline *quads_with(int more) { return anew() ? quad_anew[more] : quad_pipeline[more]; }
+static SDL_GPUGraphicsPipeline *screen_with(int more) { return anew() ? screen_anew[more] : screen_pipeline[more]; }
+#else
+static SDL_GPUGraphicsPipeline *quads_with(int more) { return quad_pipeline[more]; }
+static SDL_GPUGraphicsPipeline *screen_with(int more) { return screen_pipeline[more]; }
+#endif
+
 static void draw_all(SDL_GPUCommandBuffer *commands)
 {
     struct { float size[4]; Uint32 options[4]; float sides[4], world[4]; Turning turning[2]; } frame;
@@ -831,13 +963,13 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     frame.size[2] = (float)width / across();
     frame.size[3] = (float)height / down();
     frame.options[0] = (Uint32)settings.smooth_mesh;
-    frame.options[1] = (Uint32)settings.smooth_textures;
+    frame.options[1] = (Uint32)(have.anew ? settings.smooth_textures : SDL_min(settings.smooth_textures, 1));
     frame.options[2] = (Uint32)settings.calm_ground;
     frame.options[3] = mirrors() ? (Uint32)(stage_number + 1) : 0;
     frame.sides[0] = (float)wide_extra();
     frame.sides[1] = panels_out();
     frame.sides[2] = (float)tall_extra();
-    frame.sides[3] = (float)settings.glow;
+    frame.sides[3] = (float)glow_on();
     frame.world[0] = zoomed_out();
     frame.world[1] = (float)screen_width / 2;
     frame.world[2] = (float)screen_height / 2;
@@ -859,7 +991,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
                 continue;
             if (shadow != batches[i].shadow) {
                 shadow = batches[i].shadow;
-                SDL_BindGPUGraphicsPipeline(pass, shadow ? shadow_pipeline[more] : quad_pipeline[more]);
+                SDL_BindGPUGraphicsPipeline(pass, shadow ? shadow_pipeline[more] : quads_with(more));
                 SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
             }
             SDL_SetGPUScissor(pass, &r);
@@ -876,7 +1008,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     to[1].texture = scene;
     to[2].texture = world;
     pass = SDL_BeginGPURenderPass(commands, to, more ? 3 : 1, NULL);
-    SDL_BindGPUGraphicsPipeline(pass, screen_pipeline[more != 0]);
+    SDL_BindGPUGraphicsPipeline(pass, screen_with(more != 0));
     for (i = 0; i < 2; i++) {
         from[i].texture = targets[i];
         from[i].sampler = sampler;
@@ -899,7 +1031,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         SDL_PushGPUFragmentUniformData(commands, 0, &frame, sizeof frame);
         to[0].texture = sky;
         pass = SDL_BeginGPURenderPass(commands, to, 1, NULL);
-        SDL_BindGPUGraphicsPipeline(pass, screen_pipeline[0]);
+        SDL_BindGPUGraphicsPipeline(pass, screen_with(0));
         SDL_BindGPUFragmentSamplers(pass, 0, from, 2);
         SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
@@ -1094,9 +1226,9 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.screen[3] = down() / 2;
     s.eye[0] = seen_from() / zoomed_out();
     s.eye[1] = (float)ground_seen(s.ground, part);
-    s.eye[2] = dark[settings.corners];
+    s.eye[2] = dark[corners_on()];
     s.eye[3] = light[settings.explosion_light];
-    s.more[0] = bright[settings.glow];
+    s.more[0] = bright[glow_on()];
     s.more[1] = settings.explosion_light ? (float)find_lights(&s) : 0;
     if (camera_seen(s.camera, s.was, part)) {
         const int floor = !has_water();
@@ -1108,9 +1240,9 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.extra[1] = (float)fmod((stage_time + part) / 30.0, 1000);
     s.extra[3] = more == 2 ? 0 : 1;
     SDL_memcpy(s.sky, sky_off, sizeof sky_off);
-    if (settings.corners)
+    if (corners_on())
         pass_over(commands, corners_pipeline, corners, 1, &targets[2], 1, &s, sizeof s);
-    if (settings.glow) {
+    if (glow_on()) {
         glow(commands, scene, near_glow, SDL_min(height, 540) / 2, 0.035f);
         glow(commands, near_glow[0], wide_glow, SDL_min(height, 540) / 8, 0.16f);
     }
@@ -1271,6 +1403,28 @@ static void hand_over(SDL_GPUCommandBuffer *commands, Uint64 from, SDL_GPUFence 
     pace_work(from, drawn_by_then, done);
 }
 
+/* The window can be gone for a moment: an Android app on its way to the background, or back. 1: this picture is left out */
+static int no_screen(SDL_GPUCommandBuffer *commands)
+{
+#if PHONE
+    static Uint64 since;
+    static Uint64 last;
+    const Uint64 now = SDL_GetTicks();
+
+    if (now - last > 1000)
+        since = now;
+    last = now;
+    if (now - since < 10000) {
+        SDL_CancelGPUCommandBuffer(commands);
+        SDL_Delay(10);
+        return 1;
+    }
+#endif
+    (void)commands;
+    fail("The window can't be drawn to: %s", SDL_GetError());
+    return 0;
+}
+
 void render_stay(void)
 {
     SDL_GPUCommandBuffer *commands;
@@ -1281,8 +1435,8 @@ void render_stay(void)
     if (!window || !output)
         return;
     commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h))
-        fail("The window can't be drawn to: %s", SDL_GetError());
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h) && no_screen(commands))
+        return;
     perf_add(TIME_WAIT, from);
     if (screen)
         to_screen(commands, screen, output, picture_in((int)w, (int)h));
@@ -1329,9 +1483,12 @@ void render_frame(float to_now)
     SDL_Rect r;
 
     set_vsync();
+#if PHONE
+    look();
+#endif
     commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
-    if (window && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h))
-        fail("The window can't be drawn to: %s", SDL_GetError());
+    if (window && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h) && no_screen(commands))
+        return;
     if (window && !screen) {                /* it is minimized */
         SDL_SubmitGPUCommandBuffer(commands);
         return;
@@ -1419,6 +1576,19 @@ void render_end(void)
     if (!gpu)
         return;
     pace_end();
+#if PHONE
+    {
+        const Uint64 from = SDL_GetTicks();
+        while (SDL_GetAtomicInt(&later_works) && SDL_GetTicks() - from < 3000)
+            SDL_Delay(10);
+        if (SDL_GetAtomicInt(&later_works)) {       /* the driver is still at a shader: nothing can be taken from it */
+            log_line("the driver isn't done with a shader");
+            phone_driver_works();
+            fflush(NULL);
+            _Exit(0);
+        }
+    }
+#endif
     SDL_WaitForGPUIdle(gpu);
     if (window)
         SDL_ReleaseWindowFromGPUDevice(gpu, window);

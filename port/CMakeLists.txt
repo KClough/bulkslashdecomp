@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(bulkslash VERSION 1.0.0 LANGUAGES C)
+if(ANDROID)
+    enable_language(CXX)
+endif()
 
 # The game's C is made from ../match by tools/translate.py into gen/, before the build:
 #   python port/tools/translate.py
@@ -31,7 +34,18 @@ if(PILOT)
     list(APPEND OURS ${CMAKE_CURRENT_SOURCE_DIR}/tests/pilot.c)
     add_compile_definitions(PILOT)
 endif()
-add_executable(bulkslash ${OURS} ${GAME})
+if(ANDROID)
+    # SDL's activity loads libmain.so. port/tools/package.py android gets SDL and libadrenotools, and starts Gradle
+    file(GLOB PHONE CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/android/*.c)
+    add_library(bulkslash SHARED ${OURS} ${GAME} ${PHONE})
+    set_target_properties(bulkslash PROPERTIES OUTPUT_NAME main)
+    add_subdirectory(${ADRENOTOOLS} ${CMAKE_BINARY_DIR}/adrenotools EXCLUDE_FROM_ALL)
+    target_link_libraries(bulkslash PRIVATE adrenotools dl)
+    # as on a PC: char has a sign, and what is multiplied and added is rounded twice
+    target_compile_options(bulkslash PRIVATE -fsigned-char -ffp-contract=off)
+else()
+    add_executable(bulkslash ${OURS} ${GAME})
+endif()
 target_include_directories(bulkslash PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 if(TARGET SDL3::SDL3-static)
     target_link_libraries(bulkslash PRIVATE SDL3::SDL3-static)
@@ -51,7 +65,7 @@ endif()
 target_compile_definitions(bulkslash PRIVATE BULKSLASH_VERSION="${PROJECT_VERSION}")
 if(UNIX)
     target_link_libraries(bulkslash PRIVATE m)
-    if(NOT APPLE)       # SDL loads what there is of X11, Wayland, PulseAudio and so on by itself: none of them must be there
+    if(NOT APPLE AND NOT ANDROID)       # SDL loads what there is of X11, Wayland, PulseAudio and so on by itself: none of them must be there
         target_link_options(bulkslash PRIVATE -Wl,--as-needed)
     endif()
 endif()

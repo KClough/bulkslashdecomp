@@ -6,6 +6,18 @@ import tempfile
 
 PORT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHADERS = os.path.join(PORT, 'shaders')
+LEAN = ('quad.frag', 'vdp2.frag')      # made a second time, smaller: NAME_lean
+
+
+def add(out, name, to, *options):
+    with tempfile.TemporaryDirectory() as d:
+        spv = os.path.join(d, 'out')
+        subprocess.run(['glslangValidator', '-V', '--quiet', *options, '-o', spv, os.path.join(SHADERS, name)], check=True)
+        with open(spv, 'rb') as f:
+            data = f.read()
+    words = [f'0x{int.from_bytes(data[i:i + 4], "little"):x}' for i in range(0, len(data), 4)]
+    out.append(f'static const uint32_t {to}[] = {{')
+    out += ['    ' + ', '.join(words[i:i + 10]) + ',' for i in range(0, len(words), 10)] + ['};', '']
 
 
 def main():
@@ -13,14 +25,9 @@ def main():
     for name in sorted(os.listdir(SHADERS)):
         if not name.endswith(('.vert', '.frag')):
             continue
-        with tempfile.TemporaryDirectory() as d:
-            spv = os.path.join(d, 'out')
-            subprocess.run(['glslangValidator', '-V', '--quiet', '-o', spv, os.path.join(SHADERS, name)], check=True)
-            with open(spv, 'rb') as f:
-                data = f.read()
-        words = [f'0x{int.from_bytes(data[i:i + 4], "little"):x}' for i in range(0, len(data), 4)]
-        out.append(f'static const uint32_t {name.replace(".", "_")}[] = {{')
-        out += ['    ' + ', '.join(words[i:i + 10]) + ',' for i in range(0, len(words), 10)] + ['};', '']
+        add(out, name, name.replace('.', '_'))
+        if name in LEAN:
+            add(out, name, name.replace('.', '_lean_'), '-DLEAN')
     with open(os.path.join(PORT, 'src', 'shaders.h'), 'w', newline='\n') as f:
         f.write('\n'.join(out))
 

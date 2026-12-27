@@ -1,7 +1,7 @@
 # Bulk Slash Decomp and Port
 
-A decomp of **Bulk Slash** (Hudson Soft, 1997, Sega Saturn) into readable C, and a native port (SDL3) for Windows, Linux and the
-Steam Deck.
+A decomp of **Bulk Slash** (Hudson Soft, 1997, Sega Saturn) into readable C, and a native port (SDL3) for Windows, Linux, the
+Steam Deck and Android.
 
 Unofficial fan project, not affiliated with the rights holders. **No game files are included.** You need your own copy
 of the game.
@@ -19,6 +19,7 @@ The port can be played from start to end. How to start it, on each system: [port
 - [x] It plays the Japanese disc and the English patch, as `.chd`, `.cue`, `.bin` or `.iso`; keys, mouse and pad can be chosen
 - [x] It runs on Windows 10 and 11 and on Linux (glibc 2.31 or newer) with a Vulkan driver; nothing has to be installed. It
       wasn't tried on a Steam Deck yet
+- [ ] Android: it builds, with a choice of Vulkan drivers (Turnip); not tried on a device yet, and no buttons on the screen
 
 ## Game Files
 Put your disc image in `gamefiles/`: `.chd`, `.bin` (track 1) or `.iso`. The project is made from the original Japanese disc;

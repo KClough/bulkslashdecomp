@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include "main.h"
+#include "phone.h"
 #include "input.h"
 #include "english.h"
 #include <SDL3/SDL_main.h>
@@ -75,6 +76,10 @@ void fail(const char *format, ...)
     log_line("failed: %s", text);
     if (!no_window)
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", text, window);
+#if PHONE
+    fflush(NULL);
+    _Exit(1);                               /* Android's own threads still draw: they would crash in exit() */
+#endif
     exit(1);
 }
 
@@ -147,6 +152,11 @@ void events(void)
     before = now;
     if (SDL_GetAtomicInt(&other_failed))
         fail("%s", other_text);
+#if PHONE
+    phone_events();
+    if (shown == 120)
+        phone_driver_works();
+#endif
 
     while (SDL_PollEvent(&e)) {
         input_event(&e);
@@ -160,18 +170,20 @@ void events(void)
                 _Exit(0);                   /* the graphics driver may still be at work */
             quit_game();
         }
-        if (e.type == SDL_EVENT_WINDOW_RESIZED && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+        if (PHONE && e.type == SDL_EVENT_DID_ENTER_FOREGROUND && !starting && !menu_shown())
+            menu_open();                    /* the game waits until the player is ready again */
+        if (!PHONE && e.type == SDL_EVENT_WINDOW_RESIZED && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
             settings.window_width = e.window.data1;
             settings.window_height = e.window.data2;
         }
         if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
             e.type == SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED)
             sound_devices();
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+        if (!PHONE && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
             (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && e.key.mod & SDL_KMOD_ALT)))
             settings.full_screen ^= 1, settings_write_window();
     }
-    if (window && settings.full_screen != ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0)) {
+    if (!PHONE && window && settings.full_screen != ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0)) {
         SDL_SetWindowFullscreen(window, settings.full_screen);
         SDL_SyncWindow(window);
         if (settings.full_screen != ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0))
@@ -550,7 +562,7 @@ static void forget_all(void)
 /* ---- which disc ---- */
 
 /* The folder of the program, or NULL */
-static const char *program_folder(void) { return SDL_GetBasePath(); }
+static const char *program_folder(void) { return PHONE ? NULL : SDL_GetBasePath(); }
 
 static int can_write(const char *in)
 {
@@ -644,13 +656,15 @@ static void disc_kept(char *path, size_t size) { SDL_snprintf(path, size, "%sdis
 
 static void SDLCALL disc_chosen(void *to, const char *const *files, int filter)
 {
-    static char path[4096];                             /* to: SDL_AtomicInt: 1 a disc, 2 none, 3 it can't ask */
+    static char path[32768];                            /* to: SDL_AtomicInt: 1 a disc, 2 none, 3 it can't ask */
+    int i;
 
     (void)filter;
-    if (files && files[0])
-        SDL_strlcpy(path, files[0], sizeof path);
-    else
-        path[0] = 0;
+    path[0] = 0;
+    for (i = 0; files && files[i]; i++) {               /* a line each: only a phone gives more than one */
+        SDL_strlcat(path, i ? "\n" : "", sizeof path);
+        SDL_strlcat(path, files[i], sizeof path);
+    }
     SDL_SetPointerProperty(SDL_GetGlobalProperties(), "bulkslash.disc", path);
     SDL_SetAtomicInt(to, !files ? 3 : files[0] ? 1 : 2);
 }
@@ -663,7 +677,7 @@ static const char *ask_for_disc(void)
     int a;
 
     SDL_SetAtomicInt(&answer, 0);
-    SDL_ShowOpenFileDialog(disc_chosen, &answer, NULL, kinds, SDL_arraysize(kinds), NULL, false);
+    SDL_ShowOpenFileDialog(disc_chosen, &answer, NULL, PHONE ? NULL : kinds, PHONE ? 0 : SDL_arraysize(kinds), NULL, PHONE);
     while (!(a = SDL_GetAtomicInt(&answer))) {
         SDL_PumpEvents();
         SDL_Delay(10);
@@ -671,6 +685,12 @@ static const char *ask_for_disc(void)
     if (a == 3)
         fail("No window for choosing a file can be opened here.\n\nPut the image of your Bulk Slash disc (.chd, .cue, .iso or .bin) "
              "in the folder of this program and start it again.\n\n%s", program_folder() ? program_folder() : "");
+#if PHONE
+    if (a == 1) {
+        const char *disc = phone_disc(SDL_GetPointerProperty(SDL_GetGlobalProperties(), "bulkslash.disc", NULL));
+        return disc ? disc : "";
+    }
+#endif
     return a == 1 ? SDL_GetPointerProperty(SDL_GetGlobalProperties(), "bulkslash.disc", NULL) : NULL;
 }
 
@@ -694,13 +714,21 @@ static int find_disc(const char *disc)
             keep_disc(path, there);
             return 1;
         }
+#if PHONE
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Bulk Slash", "Please choose the image of your Bulk Slash disc, "
+            "Japanese or English: a .chd, or a .cue and all of its .bin files together (press long to choose several).\n\n"
+            "It is copied into the app. To change it later: settings, page Android.", NULL);
+#else
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Bulk Slash", "Please choose the image of your Bulk Slash disc: "
             "Japanese or English, .chd, .cue, .iso or .bin.\n\nIt is remembered. To change it later, drop another one on "
             "this program.", NULL);
+#endif
         disc = ask_for_disc();
         if (!disc)
             return 0;
-        while (!disc_open(disc, why, sizeof why)) {
+        while (!*disc || !disc_open(disc, why, sizeof why)) {
+            if (!*disc)
+                SDL_strlcpy(why, SDL_GetError(), sizeof why);
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", why, NULL);
             disc = ask_for_disc();
             if (!disc)
@@ -757,6 +785,8 @@ int main(int count, char **args)
     settings_read();
     if (no_window || original)
         settings = as_on_the_saturn;
+    if (PHONE)
+        settings.full_screen = 1;
     for (i = 1; i < count; i++) {
         const char *a = args[i], *next = i + 1 < count ? args[i + 1] : "";
         if (!strcmp(a, "--no-window") || !strcmp(a, "--original"))
@@ -832,6 +862,9 @@ int main(int count, char **args)
         log_line("Bulk Slash " BULKSLASH_VERSION ", %s, SDL %d, %d processors, video %s", SDL_GetPlatform(), SDL_GetVersion(), SDL_GetNumLogicalCPUCores(),
                  SDL_GetCurrentVideoDriver());
     }
+#if PHONE
+    phone_driver_load();
+#endif
     if (!render_start())
         fail("This needs a graphics card with Vulkan.\n\nA newer driver from the card's maker may help"
 #ifdef __linux__
@@ -852,7 +885,9 @@ int main(int count, char **args)
         high = 240 * scale;
     }
     if (!no_window) {
-        window = SDL_CreateWindow("Bulk Slash   F1: settings", wide, high, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        window = SDL_CreateWindow("Bulk Slash   F1: settings", wide, high, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                  (PHONE ? SDL_WINDOW_FULLSCREEN : 0));
         SDL_SetWindowMinimumSize(window, 160, 120);
         if (!window)
             fail("No window: %s", SDL_GetError());
@@ -879,6 +914,9 @@ int main(int count, char **args)
     sound_close();
     disc_close();
     render_end();
+#if PHONE
+    phone_driver_works();
+#endif
     input_close();
     if (log_file)
         SDL_CloseIO(log_file);

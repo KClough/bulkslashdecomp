@@ -1,10 +1,14 @@
 """Makes what players download: build/release/BulkSlash-vN-windows-x64.zip and BulkSlash-vN-linux-x86_64.tar.gz
 
-    python3 port/tools/package.py [windows] [linux]
+    python3 port/tools/package.py [windows] [linux] [android] [android-sources]
 
 Runs on Linux, after port/tools/translate.py. Windows: with MinGW (apt install gcc-mingw-w64-x86-64-posix). Linux and the
 Steam Deck: in Docker, in the Steam Runtime 3 of Valve, so that it starts on systems from 2020 on. Checks that
 neither program needs a library that a player may not have. The version is the one in port/CMakeLists.txt.
+
+Android, on any system: needs git, and Android's SDK (ANDROID_HOME) with its NDK. It makes BulkSlash-vN-android.apk if
+port/android/keystore.properties names a key to sign it with, else BulkSlash-vN-android-test.apk, which is another app to
+the phone. android-sources only gets SDL and libadrenotools, for Android Studio (open port/android there).
 """
 import hashlib
 import os
@@ -21,6 +25,10 @@ OUT = os.path.join(ROOT, "build", "release")
 SDL = "SDL3-3.2.20"
 SDL_URL = f"https://github.com/libsdl-org/SDL/releases/download/release-3.2.20/{SDL}.tar.gz"
 SDL_SHA = "467600ae090dd28616fa37369faf4e3143198ff1da37729b552137e47f751a67"
+# newer than on a PC: 3.2 can't go on when Android took the window away. With the changes in port/android/sdl
+ANDROID_SDL = "SDL3-3.4.16"
+ANDROID_SDL_SHA = "7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68"
+ADRENOTOOLS = "8fae8ce254dfc1344527e05301e43f37dea2df80"
 IMAGE = "registry.gitlab.steamos.cloud/steamrt/sniper/sdk"
 GLIBC = (2, 31)
 
@@ -88,6 +96,54 @@ def linux():
     return program
 
 
+def android_sources():
+    """SDL and libadrenotools (it opens a Vulkan driver that the player chose), in build/release/android/"""
+    folder = os.path.join(OUT, "android")
+    os.makedirs(folder, exist_ok=True)
+    source = os.path.join(folder, ANDROID_SDL)
+    if not os.path.isdir(source):
+        data = urllib.request.urlopen(f"https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/{ANDROID_SDL}.tar.gz").read()
+        if hashlib.sha256(data).hexdigest() != ANDROID_SDL_SHA:
+            sys.exit("error: this is not the SDL that was expected")
+        with open(source + ".tar.gz", "wb") as f:
+            f.write(data)
+        with tarfile.open(source + ".tar.gz") as t:
+            t.extractall(folder + "/new")
+        fresh = os.path.join(folder, "new", ANDROID_SDL)
+        # git would leave out what is ignored by the repository around it: it mustn't find one
+        alone = dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.join(folder, "new"))
+        patches = os.path.join(ROOT, "port", "android", "sdl")
+        for name in sorted(os.listdir(patches)):
+            if subprocess.run(["git", "apply", os.path.join(patches, name)], cwd=fresh, env=alone).returncode:
+                sys.exit(f"error: {name} doesn't fit")
+        run("cmake", "-DSDL_FOLDER=" + fresh, "-P", os.path.join(ROOT, "port", "sdl_patch.cmake"))
+        os.rename(fresh, source)
+    tools = os.path.join(folder, "libadrenotools")
+    if not os.path.isdir(tools):
+        run("git", "clone", "https://github.com/bylaws/libadrenotools.git", tools)
+        run("git", "-C", tools, "checkout", ADRENOTOOLS)
+        run("git", "-C", tools, "submodule", "update", "--init", "--recursive")
+
+
+def android(version):
+    android_sources()
+    project = os.path.join(ROOT, "port", "android")
+    signed = os.path.exists(os.path.join(project, "keystore.properties"))
+    kind = "release" if signed else "debug"
+    gradle = os.environ.get("GRADLE") or os.path.join(project, "gradlew.bat" if os.name == "nt" else "gradlew")
+    for old in ("outputs", "intermediates/incremental"):        # an .apk that is written over keeps holes
+        shutil.rmtree(os.path.join(project, "app", "build", old), ignore_errors=True)
+    run(gradle, "-p", project, "assembleRelease" if signed else "assembleDebug")
+    made = os.path.join(OUT, f"BulkSlash-v{version}-android{'' if signed else '-test'}.apk")
+    shutil.copy(os.path.join(project, "app", "build", "outputs", "apk", kind, f"app-{kind}.apk"), made)
+    say(made)
+
+
+def say(made):
+    with open(made, "rb") as f:
+        print(f"{hashlib.sha256(f.read()).hexdigest()}  {os.path.relpath(made, ROOT)}")
+
+
 def main():
     wanted = sys.argv[1:] or ["windows", "linux"]
     with open(os.path.join(ROOT, "port", "CMakeLists.txt")) as f:
@@ -95,6 +151,9 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for system in wanted:
         print(system)
+        if system.startswith("android"):
+            android(version) if system == "android" else android_sources()
+            continue
         program = {"windows": windows, "linux": linux}[system]()
         with open(os.path.join(ROOT, "port", "README.txt")) as f:
             readme = f.read()
@@ -121,8 +180,7 @@ def main():
                 return info
             with tarfile.open(made, "w:gz") as t:
                 t.add(folder, "BulkSlash", filter=nobody)
-        with open(made, "rb") as f:
-            print(f"{hashlib.sha256(f.read()).hexdigest()}  {os.path.relpath(made, ROOT)}")
+        say(made)
 
 
 if __name__ == "__main__":

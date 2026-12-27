@@ -2,10 +2,11 @@
 #include <string.h>
 #include "main.h"
 #include "input.h"
+#include "phone.h"
 
 const Settings as_on_the_saturn = { .sampling = 1, .vsync = 1, .auto_resolution = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .auto_resolution = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
-                          .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
+const Settings modern = { .auto_resolution = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+                          .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
 
@@ -24,16 +25,35 @@ static const char *const calm[] = { "Saturn", "Calm" };
 static const char *const many[] = { "Two", "All" };
 static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
-enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS, MAIN, PAGES, NOWHERE };
+enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS,
+#if PHONE
+       ON_PHONE,
+#endif
+       MAIN, PAGES, NOWHERE };
+enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN };         /* a phone's picture always fills the screen */
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
 static const char *const styles[] = { "Original", "Modern" };
 static const char *const weapons[] = { "Found ones", "Flame", "Laser", "Napalm" };
 static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
-static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "CHEATS", "SETTINGS" };
-static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons", "Cheats" };
-static const char *const link_helps[] = { "Aspect ratio, resolution, full screen, FPS", "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
-    "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad", "Energy, time, weapons" };
+static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "CHEATS",
+#if PHONE
+    "ANDROID",
+#endif
+    "SETTINGS" };
+static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons", "Cheats",
+#if PHONE
+    "Android",
+#endif
+};
+static const char *const link_helps[] = {
+    PHONE ? "Aspect ratio, resolution, FPS" : "Aspect ratio, resolution, full screen, FPS",
+    "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
+    "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad", "Energy, time, weapons",
+#if PHONE
+    "Graphics driver, another disc",
+#endif
+};
 typedef struct {
     int page;
     const char *name, *key, *help;
@@ -45,15 +65,15 @@ static const Line lines[] = {
     { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
     { SCREEN, "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
     { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
-    { SCREEN, "Auto resolution", "auto_resolution", "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
+    { SCREEN, "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
     { SCREEN, "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
     { SCREEN, "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
     { SCREEN, "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
-    { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
+    { SCREEN_OF_PC, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
-    { SCREEN, "Performance log", "performance_log", "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
+    { SCREEN, "Performance log", "performance_log", PHONE ? "Send it: press long on the app's icon, Share log" : "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Smooth films", "smooth_films", "No square dots in the movies, and all of their colors", &settings.smooth_films, 0, 1, off_on },
     { PICTURE, "Film motion", "film_motion", "Adds pictures: the movies have 15 a second or fewer", &settings.film_motion, 0, 2, film_rates },
@@ -108,10 +128,63 @@ static int slot, asking;            /* on the page of the buttons: which of a bu
 static SDL_Surface *picture;
 static SDL_Renderer *pen;
 
+#if PHONE
+/* The page Android: a driver to install, the phone's own one, those that are there, the disc */
+static char drivers[DRIVERS][DRIVER_NAME];
+static int driver_count;
+enum { INSTALL, OWN, INSTALLED };
+#define OTHER_DISC (INSTALLED + driver_count)
+
+static void press_phone(void)
+{
+    if (line == INSTALL)
+        phone_driver_install();
+    else if (line == OTHER_DISC) {
+        if (sure == line) {
+            phone_forget_disc();
+            quits = 1;
+        }
+        sure = sure == line ? 0 : line;
+    } else
+        phone_driver_choose(line == OWN ? "" : drivers[line - INSTALLED]);
+}
+
+static const char *phone_row(int row)
+{
+    static char text[40];
+
+    if (row == INSTALL)
+        return "Install a driver...";
+    if (row == OTHER_DISC)
+        return sure == row ? "Another disc: press again" : "Choose another disc";
+    SDL_snprintf(text, sizeof text, "%s %.27s", !strcmp(phone_driver(), row == OWN ? "" : drivers[row - INSTALLED]) ? "*" : " ",
+                 row == OWN ? "The phone's own driver" : drivers[row - INSTALLED]);
+    return text;
+}
+
+static const char *phone_help(int row)
+{
+    if (phone_driver_said() && row != OTHER_DISC)
+        return phone_driver_said();
+    return row == INSTALL ? "For Adreno: Turnip, a .zip as it comes or a .so" : row == OTHER_DISC ?
+        "Quits; the next start asks for it. Your saves stay" : "Used from the next start of the app on";
+}
+#endif
+
 static int rows(void)
 {
     int i, n = 1;                           /* the way back */
 
+#if PHONE
+    if (page == ON_PHONE) {
+        static Uint64 read;                 /* a new one may have come */
+        if (!read || SDL_GetTicks() - read > 500) {
+            driver_count = phone_drivers(drivers);
+            read = SDL_GetTicks();
+        }
+        return OTHER_DISC + 2;
+    }
+#endif
     if (page == MAIN)
         return MAIN_ROWS;
     if (page == ON_PAD)
@@ -394,6 +467,14 @@ static void back(void)
 
 static void press(void)
 {
+#if PHONE
+    if (page == ON_PHONE && line < rows() - 1) {
+        press_phone();
+        if (quits)
+            close();
+        return;
+    }
+#endif
     if (page == MAIN && line < LINKS) {
         page = line;
         line = slot = 0;
@@ -543,7 +624,7 @@ int menu_event(const SDL_Event *e)
         press();
     else if (clear && page == ON_PAD && line < BUTTONS)
         input_bind(line, slot, 0);
-    if (page != MAIN || line != sure)
+    if ((page != MAIN && page < CHEATS + 1) || line != sure)
         sure = 0;
     return 1;
 }
@@ -645,6 +726,10 @@ static void draw_row(int row)
             write(RIGHT - 24, y, here, ">");
     } else if (row == rows() - 1)
         write(36, y, here, "Back");
+#if PHONE
+    else if (page == ON_PHONE)
+        write(36, y, here, phone_row(row));
+#endif
     else if (page == ON_PAD && row == BUTTONS)
         write(36, y, here, "Default");
     else if (page == ON_PAD && row == BUTTONS + 1)
@@ -688,9 +773,9 @@ SDL_Surface *menu_picture(void)
     for (i = 0; page == ON_PAD && i < SLOTS; i++)
         write(cell_x(i), top + TITLE + 3, 0, heads[i]);
     if (page == MAIN)
-        fill(LEFT + 8, row_y(SATURN) - 3, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+        fill(LEFT + 8, row_y(SATURN) - (step_of() < 12 ? 2 : 3), RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     if (page != ON_PAD)
-        fill(LEFT + 8, row_y(rows() - 1) - 3, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+        fill(LEFT + 8, row_y(rows() - 1) - (step_of() < 12 && page == MAIN ? 2 : 3), RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, RIGHT - LEFT - 6, step_of(), 40, 72, 150, 255);
     fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, 3, step_of(), 255, 220, 60, 255);
     for (i = 0; i < rows(); i++)
@@ -700,10 +785,14 @@ SDL_Surface *menu_picture(void)
         help = slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
         help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
-            "Widescreen, smooth motion, effects, better sound" : sure ? "Move away or press Esc to cancel" :
+            "Widescreen, smooth motion, effects, better sound" : sure ? PHONE ? "Move away to cancel" : "Move away or press Esc to cancel" :
             line == RESTART ? "From the title. This run is lost, your saves stay" : line == QUIT ? "This run is lost, your saves stay" : "";
     else if (line == rows() - 1)
         help = "";
+#if PHONE
+    else if (page == ON_PHONE)
+        help = phone_help(line);
+#endif
     else if (page == ON_PAD)
         help = line < BUTTONS ? button_helps[line] : line == BUTTONS + 1 ?
             "Triggers fire and jump, LB and RB turn or slide. Keys stay" : "Sets all buttons back to how they were at first";
@@ -711,8 +800,9 @@ SDL_Surface *menu_picture(void)
         help = setting(line)->help;
     fill(LEFT + 8, top + high - 40, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     write_two(32, top + high - 35, help);
-    write(32, top + high - 13, 0, page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ? "Enter: set  Del: none  Esc: back"
-        : "< >: change      Esc: back");
+    write(32, top + high - 13, 0, PHONE ? (page == MAIN ? "Bottom: open  Right: close" : page == ON_PAD ? "Bottom: set  Right: back" :
+        page == CHEATS + 1 ? "Bottom: choose  Right: back" : "< >: change  Right: back") : page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ?
+        "Enter: set  Del: none  Esc: back" : "< >: change      Esc: back");
     SDL_RenderPresent(pen);
     return picture;
 }
