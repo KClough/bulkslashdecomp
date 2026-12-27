@@ -39,6 +39,7 @@ typedef struct {
     int mouse, mouse_speed, invert_mouse;           /* it steers; 1 to 10 */
     int energy_stays, time_stays, weapon_stays, strong_shots;   /* cheats.c */
     int weapon;                     /* 0: what the player finds; 1 to 3 */
+    int performance_log;            /* perf.c */
     int window_width, window_height;                /* 0: not set yet */
 } Settings;
 extern Settings settings;
@@ -47,6 +48,7 @@ extern const Settings as_on_the_saturn, modern;
 const char *save_folder(void);      /* with a / at its end */
 
 /* menu.c */
+void settings_text(char *text, size_t size);    /* as in settings.txt */
 void settings_read(void);
 void settings_write(void);
 void settings_write_window(void);     /* only its size and full screen: the rest may be from the command line */
@@ -65,6 +67,15 @@ SDL_Surface *menu_loading(float done);      /* the same; done: 0 to 1 */
 /* main.c */
 void events(void);
 void log_line(const char *format, ...);     /* to log.txt beside the settings */
+
+/* perf.c. All times are from SDL_GetTicksNS() */
+enum { TIME_GAME, TIME_FAR, TIME_MOTION, TIME_SOUND, TIME_PICTURE, TIME_WAIT, TIME_HAND, TIME_CARD, TIMES };
+int perf_on(void);
+void perf_add(int what, Uint64 from);           /* from then until now */
+void perf_picture(int width, int height);
+void perf_skip(void);
+void perf_frame(int blanks);
+void perf_pause(void);
 
 /* render.c */
 int render_start(void);             /* the graphics card; 0: there is none with Vulkan */

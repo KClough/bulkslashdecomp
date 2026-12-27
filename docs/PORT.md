@@ -58,6 +58,8 @@ for keys, pad or mouse. They are kept in `settings.txt` beside the saves. The pa
 
 The first start takes longer: the graphics driver makes its programs then, on other threads (`render_init()`), while the
 window shows how far it is. `log.txt` beside the saves says how long the last start took, and when the window didn't answer.
+"Performance log" (F1, page Screen; `src/perf.c`) writes `performance.txt` there: the machine, the settings, every five seconds how long the
+game, sound, pictures and the graphics card take, and frames that came late.
 The window can have any size and shape, and comes back as it was left. `--size 1280x720` sets it.
 `--help` lists the options with their values; `--no-window --fast --keys 200:s --frames 400 --shot a.bmp` is for tests.
 

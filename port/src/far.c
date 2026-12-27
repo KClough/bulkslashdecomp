@@ -190,7 +190,7 @@ static void draw_look(const Look *l, int number, int distance)
     guest_sp += 48;
 }
 
-void draw_far_objects(void)
+static void draw_all_far(void)
 {
     const int distance = stage_number < 0 ? 0 : r16s(stage_place(VIEW_DISTANCE)) * (1 + settings.far_objects);
     u32 list;
@@ -239,4 +239,12 @@ void draw_far_objects(void)
     }
     turn = again ? 0 : next;
     slPopMatrix();
+}
+
+void draw_far_objects(void)
+{
+    const Uint64 from = SDL_GetTicksNS();
+
+    draw_all_far();
+    perf_add(TIME_FAR, from);
 }

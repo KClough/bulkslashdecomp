@@ -535,7 +535,7 @@ static void move_quad(Quad *q, const Thing *t)
         through(t->shown, t, &q->x[j], &q->y[j], &q->w[j]);
 }
 
-void motion_find(void)
+static void find_all(void)
 {
     Matrix world, world_before, camera;
     double angle, far = 0;
@@ -620,6 +620,14 @@ void motion_find(void)
             q->before_y[j] = (float)(t->place[1][3] + y + (q->y[j] - t->place[1][3]) * by);
         }
     }
+}
+
+void motion_find(void)
+{
+    const Uint64 from = SDL_GetTicksNS();
+
+    find_all();
+    perf_add(TIME_MOTION, from);
 }
 
 int motion_cut(void) { return cut; }

@@ -288,12 +288,22 @@ static void menu(void)
     sound_pause(0);
     next_frame = SDL_GetTicksNS();
     was_menu = 1;
+    perf_on();
+    perf_pause();
     if (menu_restarts())
         restart_game();
 }
 
+static Uint64 game_from;                    /* since when the game itself works, without what it waited */
+
 void frame_shown(int blanks)
 {
+    Uint64 from;
+
+    if (game_from)
+        perf_add(TIME_GAME, game_from);
+    else
+        perf_pause();
     cheats_frame();
     render_new();
     rumble_frame();
@@ -340,7 +350,9 @@ void frame_shown(int blanks)
         quit_game();
     }
     shown++;
+    from = SDL_GetTicksNS();
     sound_frame(blanks);
+    perf_add(TIME_SOUND, from);
     if (hurry) {
         if (window)
             render_frame(1);
@@ -350,14 +362,19 @@ void frame_shown(int blanks)
         render_frame(1);
         wait_until(due(blanks));
     }
+    perf_frame(blanks);
+    game_from = SDL_GetTicksNS();
 }
 
 void wait_blank(void)
 {
+    const Uint64 from = SDL_GetTicksNS();
+
     events();
     sound_frame(1);
     if (!hurry)
         wait_until(due(1));
+    game_from += SDL_GetTicksNS() - from;
 }
 
 static void load_main(void)
@@ -389,6 +406,7 @@ static void load_main(void)
 static void forget_all(void)
 {
     log_line("the game starts again");
+    game_from = 0;
     sound_forget();
     movie_forget();
     gfs_forget();

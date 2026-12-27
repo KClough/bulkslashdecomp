@@ -49,6 +49,7 @@ static const Line lines[] = {
     { SCREEN, "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
     { SCREEN, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
+    { SCREEN, "Performance log", "performance_log", "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Smooth films", "smooth_films", "Bilinear filtering: no square dots in the movies", &settings.smooth_films, 0, 1, off_on },
     { PICTURE, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
@@ -269,20 +270,25 @@ void settings_read(void)
     SDL_free(text);
 }
 
-void settings_write(void)
+void settings_text(char *text, size_t size)
 {
-    char path[1024], text[4096] = "";
     size_t n = 0;
     int i;
 
     for (i = 0; i < LINES; i++)
-        n += (size_t)SDL_snprintf(text + n, sizeof text - n, "%s %d\n", lines[i].key, *lines[i].value);
+        n += (size_t)SDL_snprintf(text + n, size - n, "%s %d\n", lines[i].key, *lines[i].value);
     for (i = 0; i < BUTTONS; i++)
-        n += (size_t)SDL_snprintf(text + n, sizeof text - n, "button_%s %d %d %d\n", button_keys[i], bound[i][0], bound[i][1],
-                                  bound[i][2]);
-    n += (size_t)SDL_snprintf(text + n, sizeof text - n, "keys 2\n");      /* see input_new_defaults */
+        n += (size_t)SDL_snprintf(text + n, size - n, "button_%s %d %d %d\n", button_keys[i], bound[i][0], bound[i][1], bound[i][2]);
+    SDL_snprintf(text + n, size - n, "keys 2\n");      /* see input_new_defaults */
+}
+
+void settings_write(void)
+{
+    char path[1024], text[4096];
+
+    settings_text(text, sizeof text);
     path_of(path, sizeof path);
-    if (!SDL_SaveFile(path, text, n))
+    if (!SDL_SaveFile(path, text, SDL_strlen(text)))
         fprintf(stderr, "bulkslash: the settings can't be kept: %s\n", SDL_GetError());
 }
 
@@ -350,6 +356,7 @@ static void preset(const Settings *s)
     settings.strong_shots = was.strong_shots;
     settings.full_screen = was.full_screen;
     settings.show_fps = was.show_fps;
+    settings.performance_log = was.performance_log;
     settings.window_width = was.window_width;
     settings.window_height = was.window_height;
 }

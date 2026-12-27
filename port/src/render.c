@@ -1156,7 +1156,10 @@ static void count_picture(SDL_GPUCommandBuffer *commands)
 void render_frame(float to_now)
 {
     SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
+    SDL_GPUCommandBuffer *own = NULL;
     SDL_GPUTexture *screen = NULL;
+    static Uint64 sampled;
+    Uint64 from = SDL_GetTicksNS();
     Uint32 w = 0, h = 0;
     SDL_Rect r;
 
@@ -1165,6 +1168,13 @@ void render_frame(float to_now)
     if (window && !screen) {                /* it is minimized */
         SDL_SubmitGPUCommandBuffer(commands);
         return;
+    }
+    perf_add(TIME_WAIT, from);
+    from = SDL_GetTicksNS();
+    if (screen && settings.performance_log && !menu_shown() && from - sampled > 1000000000ull) {
+        sampled = from;                     /* this one is drawn by itself, and waited for */
+        own = commands;
+        commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
     }
     r = window ? picture_in((int)w, (int)h) : picture_in(alone_width, alone_height);
     set_size(r.w, r.h);
@@ -1179,10 +1189,28 @@ void render_frame(float to_now)
         count_picture(commands);
     draw_all(commands);
     finish(commands);
+    perf_add(TIME_PICTURE, from);
+    if (own) {
+        SDL_GPUFence *done;
+        SDL_WaitForGPUIdle(gpu);
+        from = SDL_GetTicksNS();
+        done = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+        if (done) {
+            SDL_WaitForGPUFences(gpu, true, &done, 1);
+            SDL_ReleaseGPUFence(gpu, done);
+            perf_add(TIME_CARD, from);
+        }
+        commands = own;
+        perf_skip();
+    }
     if (screen)
         to_screen(commands, screen, output, r);
+    from = SDL_GetTicksNS();
     if (!SDL_SubmitGPUCommandBuffer(commands))
         fail("The graphics card stopped: %s", SDL_GetError());
+    perf_add(TIME_HAND, from);
+    if (!menu_shown())
+        perf_picture(width, height);
 }
 
 /* The last picture as a .bmp */
