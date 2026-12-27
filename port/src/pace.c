@@ -7,7 +7,8 @@
 #include <math.h>
 #include "main.h"
 
-enum { WORKS = 16, ENOUGH = 12, MOST_TURNS = 4 };
+enum { WORKS = 16, RECENT = 32, ENOUGH = 16, MOST_TURNS = 4 };
+#define SECOND 1000000000ull
 
 typedef struct {
     Uint64 from;
@@ -22,11 +23,11 @@ static Work works[WORKS];
 static float took[WORKS];               /* milliseconds, not looked at yet */
 static int first, count, took_count, stop;
 
-static float card;                      /* one picture, about as long as the longer ones */
-static int seen;                        /* pictures since the last change */
-static int turns = 1;
+static float recent[RECENT];            /* the last ones since the last change */
+static int recent_count, skip;
+static int turns = 1, tries, trying;    /* how often it tried to go back to fewer; it does now */
 static float ease = 1;                  /* so many of the lines that the settings say */
-static Uint64 changed, patience;
+static Uint64 changed, patience, wait;  /* patience: before more lines; wait: before fewer turns */
 
 static void drop(SDL_GPUFence *fence)
 {
@@ -114,18 +115,47 @@ void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown)
 
 float pace_ease(void) { return settings.auto_resolution ? ease : 1; }
 
-static void change(void)
+static void change(int leave_out)
 {
     changed = SDL_GetTicksNS();
-    seen = 0;
+    recent_count = 0;
+    skip = leave_out;
+}
+
+/* Another size is asked for: what was measured is of no use */
+void pace_forget(void)
+{
+    turns = 1;
+    tries = trying = 0;
+    patience = 0;
+    change(4);
+}
+
+static int SDLCALL larger(const void *a, const void *b)
+{
+    const float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+/* What three of four pictures don't take longer than: a single late one says nothing */
+static float usual(void)
+{
+    float sorted[RECENT];
+    const int n = SDL_min(recent_count, RECENT);
+
+    SDL_memcpy(sorted, recent, sizeof sorted);
+    SDL_qsort(sorted, (size_t)n, sizeof *sorted, larger);
+    return sorted[n * 3 / 4];
 }
 
 /* For how many of the monitor's turns each picture stays; refresh: how long one is */
 int pace_turns(Uint64 refresh)
 {
+    static int in_stage;
+    static float stage_ease = 1;
     const float budget = (float)((double)refresh / 1e6), least = render_least();
     const Uint64 now = SDL_GetTicksNS();
-    float here[WORKS], by;
+    float here[WORKS], card;
     int i, n;
 
     if (!thread)
@@ -135,33 +165,46 @@ int pace_turns(Uint64 refresh)
     SDL_memcpy(here, took, sizeof here);
     took_count = 0;
     SDL_UnlockMutex(lock);
+    if (in_stage != (stage_number >= 0)) {  /* a stage begins as the last one was, menus are easy */
+        in_stage = !in_stage;
+        if (!in_stage)
+            stage_ease = ease;
+        ease = in_stage ? stage_ease : 1;
+        pace_forget();
+        return turns;
+    }
     for (i = 0; i < n; i++) {
         perf_card(here[i]);
-        if (++seen > 3)                     /* the first ones may still be as before */
-            card += (here[i] - card) / (here[i] > card ? 8 : 32);
+        if (skip)                           /* the first ones may still be as before */
+            skip--;
+        else
+            recent[recent_count++ % RECENT] = here[i];
     }
-    if (seen < ENOUGH)
+    if (trying && now - changed > 10 * SECOND)
+        tries = trying = 0;                          /* it can do as many now */
+    if (recent_count < ENOUGH)
         return turns;
-    if (!settings.auto_resolution)
-        ease = 1;
-    ease = SDL_clamp(ease, least, 1.0f);
+    card = usual();
+    ease = settings.auto_resolution ? SDL_clamp(ease, least, 1.0f) : 1;
     if (settings.auto_resolution && card > budget * 0.86f && ease > least) {
-        by = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
-        card *= by * by / (ease * ease);
-        patience = SDL_min(changed && now - changed < patience * 2 ? patience * 2 : 4000000000ull, 60000000000ull);
-        ease = by;
-        change();
-    } else if (ease < 1 && card < budget * 0.45f && now - changed > SDL_max(patience, 4000000000ull)) {
-        by = SDL_min(ease * SDL_min(sqrtf(budget * 0.65f / SDL_max(card, 0.1f)), 1.25f), 1.0f);
-        card *= by * by / (ease * ease);
-        ease = by;
-        change();
-    } else if (turns < MOST_TURNS && card + 0.5f > budget * (float)turns * 0.97f) {
+        ease = SDL_max(floorf(ease * sqrtf(budget * 0.7f / card) * 32) / 32, least);
+        patience = SDL_min(SDL_max(patience * 2, 4 * SECOND), 60 * SECOND);
+        change(4);
+    } else if (turns < MOST_TURNS && card + 0.3f > budget * (float)turns * 0.98f) {
         turns++;
-        change();
-    } else if (turns > 1 && card + 0.5f < budget * (float)(turns - 1) * 0.85f && now - changed > 2000000000ull) {
+        trying = 0;
+        change(4);
+        wait = SDL_min((3 * SECOND) << tries, 60 * SECOND);
+    } else if (turns > 1 && card < budget * (float)(turns - 1) * 1.6f && now - changed > wait) {
+        /* With less to do the card runs slower to save power, up to about twice as slow. So what it takes now doesn't say
+         * what it can do: this tries it, and gives the card time to get faster */
         turns--;
-        change();
+        trying = 1;
+        tries = SDL_min(tries + 1, 5);
+        change(48);
+    } else if (turns == 1 && ease < 1 && card < budget * 0.6f && now - changed > SDL_max(patience, 4 * SECOND)) {
+        ease = SDL_min(ease * SDL_min(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.25f), 1.0f);
+        change(4);
     }
     return turns;
 }

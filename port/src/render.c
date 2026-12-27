@@ -411,6 +411,7 @@ static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int
 static void set_size(int w, int h)
 {
     static const int lines[] = { 0, 0, 480, 720, 1080, 1440, 2160, 2880, 4320 };
+    static int asked_x, asked_y;
     int i, times = settings.sampling, x = w, y = h;
 
     if (w < 1 || h < 1)
@@ -431,6 +432,10 @@ static void set_size(int w, int h)
         times--;
     x = SDL_clamp(x * times, 1, 16384);
     y = SDL_clamp(y * times, 1, 16384);
+    if (x != asked_x || y != asked_y)
+        pace_forget();
+    asked_x = x;
+    asked_y = y;
     least = y > h ? (float)h / (float)y : 1;
     if (pace_ease() < 1 && y > h) {
         const float by = SDL_max(pace_ease(), least);
