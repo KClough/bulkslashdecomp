@@ -97,6 +97,7 @@ typedef struct {
     float at[NUMBERS];                              /* VDP2's rotation parameters, as numbers */
 } Turning;
 void turning_screens(Turning two[2], float part);
+int sky_seen(const Turning *sky, float part, float *middle, float *horizon);
 void direction_of(float x, float y, float z, float to[3]);  /* right, up, forward, as the camera sees it; near: shorter than 1 */
 float distance_of(float x, float y, float z);        /* from the camera */
 float side_of(float x, float y, float z);            /* of a place in the world, seen by the camera: -1 left to 1 right */

@@ -30,7 +30,7 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
 static SDL_GPUBuffer *vdp1_buffer, *vdp2_buffer, *rest_buffer, *vertex_buffer;
 static SDL_GPUTransferBuffer *upload, *rest_upload;
-static SDL_GPUTexture *targets[4], *drawn, *scene, *world, *effects, *blurred, *corners, *near_glow[2], *wide_glow[2];
+static SDL_GPUTexture *targets[4], *drawn, *scene, *world, *sky, *effects, *blurred, *corners, *near_glow[2], *wide_glow[2];
 static SDL_GPUTexture *output, *menu_texture;       /* output: as large as in the window */
 static SDL_GPUSampler *sampler, *between;           /* the nearest dot, or between four */
 static int width, height;               /* of the picture as it is drawn */
@@ -207,7 +207,7 @@ static const Job jobs[] = {             /* those that take longest first */
     { &quad_pipeline[0], NULL, 0, 0, 3, 1, 2, 0, 0 }, { &quad_pipeline[1], NULL, 0, 0, 3, 1, 3, 0, 0 },
     { &quad_pipeline[2], NULL, 0, 0, 3, 1, 4, 0, 0 }, { &shadow_pipeline[0], NULL, 0, 0, 3, 1, 2, 1, 0 },
     { &shadow_pipeline[1], NULL, 0, 0, 3, 1, 3, 1, 0 }, { &shadow_pipeline[2], NULL, 0, 0, 3, 1, 4, 1, 0 },
-    SCREEN(effects_pipeline, effects_frag, 7, 0, 1, output_format, 1),
+    SCREEN(effects_pipeline, effects_frag, 8, 0, 1, output_format, 1),
     SCREEN(blur_pipeline, blur_frag, 6, 0, 1, output_format, 1),
     SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
     SCREEN(corners_pipeline, corners_frag, 1, 0, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 1),
@@ -407,12 +407,48 @@ static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int
     *to = check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
 }
 
+/* All that is as large as what is drawn */
+enum { PICTURES = 14 };
+typedef struct { SDL_GPUTexture *all[PICTURES]; int x, y; } Pictures;
+/* Another size: making them all takes some cards 30 ms and more. So one is made for each picture shown, and when all are
+ * there they are taken. (Not by a thread: SDL moves things in the card's memory now and then, and doesn't expect one there) */
+static Pictures made;
+static int made_count;                      /* 0: none is wanted */
+
+static void make_one(Pictures *p, int i)
+{
+    const int y = SDL_min(p->y, 540), x = p->x * y / p->y;
+
+    if (i < 9)
+        picture(&p->all[i], i < 4 ? formats[i] : output_format, p->x, p->y);
+    else if (i == 9)
+        picture(&p->all[i], SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, x, y);
+    else
+        picture(&p->all[i], GLOW, x / (i < 12 ? 2 : 8), y / (i < 12 ? 2 : 8));
+}
+
+/* The new ones take the old ones' places. What the card still draws with the old ones SDL keeps until then */
+static void take(Pictures *p)
+{
+    SDL_GPUTexture **const to[PICTURES] = { &targets[0], &targets[1], &targets[2], &targets[3], &drawn, &scene, &world, &effects, &blurred,
+                                            &corners, &near_glow[0], &near_glow[1], &wide_glow[0], &wide_glow[1] };
+    int i;
+
+    for (i = 0; i < PICTURES; i++) {
+        SDL_ReleaseGPUTexture(gpu, *to[i]);
+        *to[i] = p->all[i];
+        p->all[i] = NULL;
+    }
+    width = p->x;
+    height = p->y;
+}
+
 /* w and h: how large the picture is in the window. It is drawn as large as the settings say */
 static void set_size(int w, int h)
 {
     static const int lines[] = { 0, 0, 480, 720, 1080, 1440, 2160, 2880, 4320 };
     static int asked_x, asked_y;
-    int i, times = settings.sampling, x = w, y = h;
+    int times = settings.sampling, x = w, y = h, at_once = !window || !drawn;
 
     if (w < 1 || h < 1)
         return;
@@ -432,8 +468,10 @@ static void set_size(int w, int h)
         times--;
     x = SDL_clamp(x * times, 1, 16384);
     y = SDL_clamp(y * times, 1, 16384);
-    if (x != asked_x || y != asked_y)
+    if (x != asked_x || y != asked_y) {
         pace_forget();
+        at_once = 1;
+    }
     asked_x = x;
     asked_y = y;
     least = y > h ? (float)h / (float)y : 1;
@@ -446,23 +484,23 @@ static void set_size(int w, int h)
         picture(&output, output_format, w, h);
     output_width = w;
     output_height = h;
-    if (x == width && y == height)
-        return;
-    width = x;
-    height = y;
-    for (i = 0; i < 4; i++)
-        picture(&targets[i], formats[i], x, y);
-    picture(&drawn, output_format, x, y);
-    picture(&scene, output_format, x, y);
-    picture(&world, output_format, x, y);
-    picture(&effects, output_format, x, y);
-    picture(&blurred, output_format, x, y);
-    y = SDL_min(height, 540);
-    x = width * y / height;
-    picture(&corners, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, x, y);
-    for (i = 0; i < 2; i++) {
-        picture(&near_glow[i], GLOW, x / 2, y / 2);
-        picture(&wide_glow[i], GLOW, x / 8, y / 8);
+    if (!made_count) {
+        if (x == width && y == height)
+            return;
+        made.x = x;
+        made.y = y;
+    } else if (at_once && (x != made.x || y != made.y)) {
+        made.x = x;
+        made.y = y;
+        made_count = 0;
+    }
+    do
+        make_one(&made, made_count++);
+    while (at_once && made_count < PICTURES);
+    if (made_count == PICTURES) {
+        made_count = 0;
+        take(&made);
+        pace_rest();                        /* what the card took until now was for the old ones */
     }
 }
 
@@ -539,6 +577,8 @@ static int mirrors(void)
         return 0;
     return what[stage_number] == 1 ? settings.water : settings.floors;
 }
+
+static int has_water(void) { return stage_number == 0 || stage_number == 5; }
 
 static int effects_wanted(void)
 {
@@ -767,6 +807,8 @@ static void vdp2_size(float *w, float *h)
     *h = (float)(down[tvmd >> 4 & 3] * ((tvmd >> 6 & 3) == 3 ? 2 : 1));
 }
 
+static float sky_off[3];                    /* 1: there is a picture of the sky; how far it is from whole dots */
+
 static void draw_all(SDL_GPUCommandBuffer *commands)
 {
     struct { float size[4]; Uint32 options[4]; float sides[4], world[4]; Turning turning[2]; } frame;
@@ -803,7 +845,6 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         to[i].texture = targets[i];
         to[i].load_op = SDL_GPU_LOADOP_CLEAR;
         to[i].store_op = SDL_GPU_STOREOP_STORE;
-        to[i].cycle = true;
     }
     pass = SDL_BeginGPURenderPass(commands, to, 2 + (Uint32)more, NULL);
     if (vertex_count) {
@@ -842,12 +883,32 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+
+    sky_off[0] = 0;
+    if (more && mirrors() && has_water() && sky_seen(&frame.turning[1], part, &frame.world[1], &frame.world[2])) {
+        sky_off[0] = 1;                     /* for the water: the whole sky, on the screen or not */
+        for (i = 0; i < 2; i++) {
+            sky_off[1 + i] = frame.world[1 + i] - floorf(frame.world[1 + i]);
+            frame.world[1 + i] = floorf(frame.world[1 + i]);
+        }
+        frame.world[3] = 1;
+        if (!sky)
+            picture(&sky, output_format, 2048, 512);
+        SDL_PushGPUFragmentUniformData(commands, 0, &frame, sizeof frame);
+        to[0].texture = sky;
+        pass = SDL_BeginGPURenderPass(commands, to, 1, NULL);
+        SDL_BindGPUGraphicsPipeline(pass, screen_pipeline[0]);
+        SDL_BindGPUFragmentSamplers(pass, 0, from, 2);
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_EndGPURenderPass(pass);
+    }
 }
 
 /* ---- effects on a stage's picture ---- */
 
 typedef struct {
-    float screen[4], eye[4], ground[4], more[4], lights[64][4], camera[3][4], was[3][4], extra[4];
+    float screen[4], eye[4], ground[4], more[4], lights[64][4], camera[3][4], was[3][4], extra[4], sky[4];
 } Space;
 
 /* The middle color of a sprite's picture, from some of its dots; 0: it is hardly there */
@@ -989,7 +1050,6 @@ static void pass_over(SDL_GPUCommandBuffer *commands, SDL_GPUGraphicsPipeline *h
     t.texture = to;
     t.load_op = SDL_GPU_LOADOP_DONT_CARE;
     t.store_op = SDL_GPU_STOREOP_STORE;
-    t.cycle = true;
     if (uniform)
         SDL_PushGPUFragmentUniformData(commands, 0, uniform, (Uint32)size);
     pass = SDL_BeginGPURenderPass(commands, &t, 1, NULL);
@@ -1019,7 +1079,7 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
 {
     static const float water[3] = { 0, 0.25f, 0.75f }, shine[3] = { 0, 0.6f, 0.96f }, spread_by[3] = { 0, 0.4f, 0.8f };
     static const float dark[3] = { 0, 0.45f, 0.8f }, light[3] = { 0, 0.9f, 1.7f }, bright[3] = { 0, 0.55f, 1.1f };
-    SDL_GPUTexture *from[7];
+    SDL_GPUTexture *from[8];
     const int more = effects_wanted();
     Space s;
 
@@ -1037,7 +1097,7 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.more[0] = bright[settings.glow];
     s.more[1] = settings.explosion_light ? (float)find_lights(&s) : 0;
     if (camera_seen(s.camera, s.was, part)) {
-        const int floor = stage_number != 0 && stage_number != 5;
+        const int floor = !has_water();
         s.extra[0] = floor ? shine[mirrors()] : water[mirrors()];
         s.more[2] = floor ? 0 : 1.0f;        /* a floor has no ripples */
         s.more[3] = (float)floor;
@@ -1045,6 +1105,7 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     }
     s.extra[1] = (float)fmod((stage_time + part) / 30.0, 1000);
     s.extra[3] = more == 2 ? 0 : 1;
+    SDL_memcpy(s.sky, sky_off, sizeof sky_off);
     if (settings.corners)
         pass_over(commands, corners_pipeline, corners, 1, &targets[2], 1, &s, sizeof s);
     if (settings.glow) {
@@ -1058,7 +1119,8 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     from[4] = near_glow[0];
     from[5] = wide_glow[0];
     from[6] = world;
-    pass_over(commands, effects_pipeline, effects, 7, from, 4, &s, sizeof s);
+    from[7] = sky_off[0] ? sky : world;
+    pass_over(commands, effects_pipeline, effects, 8, from, 4, &s, sizeof s);
     if (more < 2)
         return effects;
     from[3] = targets[3];

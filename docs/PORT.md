@@ -134,7 +134,7 @@ night mode); "Original preset", or `--original`, turns them off again.
   picture stays for two turns or more, always as many.
   A card with little to do runs slower to save power, so what it takes then says little: now and then fewer turns are tried, less
   often each time that fails; and only a card that is late for half a second has too much to do. After the menu it starts to measure
-  anew. A stage begins with the lines the last one ended with.
+  anew. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
 - **A slow card**: it shows fewer pictures, each with things where they are at that time (`show_moving()`), and leaves out frames
   (`leave_out()`), so the game keeps its speed. Resolution and smooth edges don't multiply beyond what the monitor needs.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
@@ -145,8 +145,9 @@ night mode); "Original preset", or `--original`, turns them off again.
   write down each dot's distance and which way it faces, and `vdp2.frag` what shines and what is a panel. Panels never glow, nor does what
   only tells the player something: lock-on marks, the target arrow, arrows and signs over targets, items (`spark_kind()`, `object_kind()` in `motion.c`).
 - **Water reflection**: the water mirrors the sky, buildings and machines, with moving ripples, in stage 1 (the sea) and 6 (the ice). The game
-  doesn't mark water: `water_at` in `vdp2.frag` knows it by the pieces of the ground's map. It can only mirror what is on
-  the screen, so it fades when the camera looks down.
+  doesn't mark water: `water_at` in `vdp2.frag` knows it by the pieces of the ground's map. The sky is drawn
+  once more for it, all around (`whole_sky()`), so it is there wherever the camera looks. Buildings and machines are mirrored only
+  while they are on the screen, and fade at its edges.
 - **Shiny floors**: the same mirror without ripples, over the floor's own color, in the night city (2), the tunnels (5) and
   the fortress (7).
 - **Motion blur** (`blur.frag`): each dot is spread along the way it moved in a part of the game's frame. Your machine and

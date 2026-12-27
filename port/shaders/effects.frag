@@ -11,6 +11,7 @@ layout(set = 2, binding = 3) uniform sampler2D corners;
 layout(set = 2, binding = 4) uniform sampler2D glow_near;
 layout(set = 2, binding = 5) uniform sampler2D glow_wide;
 layout(set = 2, binding = 6) uniform sampler2D world;       /* the picture without the panels, how much is water */
+layout(set = 2, binding = 7) uniform sampler2D whole_sky;   /* all around, from the horizon up */
 
 /* The corners' picture is smaller: from the dots around that are as far away */
 float open_to_light(float z)
@@ -42,6 +43,15 @@ vec2 lean(vec2 p)
     return sum * 0.2;
 }
 
+/* The sky in a direction, on the screen or not */
+vec3 sky_to(vec3 d, vec3 up)
+{
+    vec3 ahead = vec3(0, 0, 1) - up * up.z;
+    ahead /= max(length(ahead), 0.001);
+    vec2 dots = vec2(atan(dot(d, cross(ahead, up)), dot(d, ahead)) * 325.95, -asin(clamp(dot(d, up), 0.0, 1.0)) * 325.95) + sky.yz;
+    return textureLod(whole_sky, vec2(dots.x / 2048.0 + 0.5, min(dots.y / 512.0 + 1.0, 0.999)), 0.0).rgb;
+}
+
 /* What the water at p mirrors: what the picture has along the way, or the sky */
 vec3 mirrored(vec3 p, vec3 up, vec3 own, out float much)
 {
@@ -51,6 +61,8 @@ vec3 mirrored(vec3 p, vec3 up, vec3 own, out float much)
     vec3 n = normalize(up + east * l.x + north * l.y), d = reflect(from, n);
     float flat_by = 1.0 - max(dot(-from, up), 0.0), t = 6.0, was_t = 0.0, limit = 1e9;
     much = 0.14 + 0.66 * flat_by * flat_by * flat_by;
+    if (sky.x > 0.5)                        /* water mirrors from above as well */
+        much = 0.26 + 0.54 * flat_by * flat_by * flat_by;
     d = normalize(d + up * max(0.01 - dot(d, up), 0.0));
     for (int i = 0; i < 44; i++) {
         vec3 q = p + d * t;
@@ -74,11 +86,19 @@ vec3 mirrored(vec3 p, vec3 up, vec3 own, out float much)
                 else
                     a = m;
             }
-            return texture(world, seen_at_place(p + d * b)).rgb;
+            vec2 hit = seen_at_place(p + d * b);
+            vec3 c = texture(world, hit).rgb;
+            if (sky.x > 0.5) {              /* what leaves the picture leaves the water softly */
+                vec2 inside = smoothstep(vec2(0), vec2(0.06), min(hit, 1.0 - hit));
+                c = mix(sky_to(d, up), c, inside.x * inside.y);
+            }
+            return c;
         }
         was_t = t;
         t = min(t * 1.17 + 2.0, (t + limit) * 0.5);
     }
+    if (sky.x > 0.5)
+        return sky_to(d, up);
     /* the sky: of what is above the picture's edge the part below it, mirrored */
     if (d.z < 0.02 || up.y > -0.2)
         return own;

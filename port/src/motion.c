@@ -505,10 +505,14 @@ static void read_sky(void)
     }
 }
 
+static void view_shown(Matrix to, float part);
+static int sky_there;
+
 static int sky_shown(Turning *t, float part)
 {
     int i;
 
+    sky_there = 0;
     if (t->at[7] != 1 || t->at[8] != 0 || t->at[10] != 0 || t->at[11] != 1 || t->at[19] != -t->at[13] || t->at[20] != -t->at[14])
         return 0;
     for (i = 0; i < 2; i++) {
@@ -517,6 +521,26 @@ static int sky_shown(Turning *t, float part)
         t->at[13 + i] = t->at[16 + i] = 0;
         t->at[19 + i] = move * (1 - part) - now->sky[i];
     }
+    sky_there = 1;
+    return 1;
+}
+
+/* The sky is a picture all around, 2048 dots. Which of its dots is in the middle of the view, and which is at the horizon;
+ * 0: there is no such sky */
+int sky_seen(const Turning *t, float part, float *middle, float *horizon)
+{
+    static float row;
+    Matrix view;
+    double flat;
+
+    if (!now->in_stage || !sky_there)
+        return 0;
+    view_shown(view, part);
+    flat = hypot(view[2][0], view[2][2]);
+    if (flat > 0.25)                        /* straight down or up it can't be told: it is where it was */
+        row = (float)(screen_height / 2 - screen_width / 2 * 1.7320508 * view[2][1] / flat) + t->at[20];
+    *middle = (float)(screen_width / 2) + t->at[19];
+    *horizon = row;
     return 1;
 }
 

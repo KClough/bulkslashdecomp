@@ -8,6 +8,7 @@ layout(set = 3, binding = 0) uniform Space {
     vec4 camera[3];                         /* from the world to the camera's space */
     vec4 was[3];                            /* from the camera's space to that of the game's frame before */
     vec4 extra;                             /* how strong the water mirrors, the time in seconds, blur, 1: the last pass */
+    vec4 sky;                               /* 1: there is a picture of it; by how much of a dot it is off */
 };
 vec2 seen_at_place(vec3 p) { return (p.xy / p.z * eye.x + screen.zw) / screen.xy; }
 vec3 ray(vec2 at) { return vec3((at * screen.xy - screen.zw) / eye.x, 1); }

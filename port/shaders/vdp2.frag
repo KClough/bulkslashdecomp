@@ -13,7 +13,8 @@ layout(set = 3, binding = 0) uniform Frame {
     vec4 size;                              /* of the picture in VDP2's dots */
     uvec4 options;                          /* y: smooth textures, z: calm ground, w: the stage from 1 on */
     vec4 sides;                             /* dots more at each side, how far the panels are there, 0 to 1; dots more above and below; glow */
-    vec4 world;                             /* the field of view: a dot of the world for so many of the picture; its middle */
+    vec4 world;                             /* the field of view: a dot of the world for so many of the picture; its middle
+                                             * w 1: only the sky is drawn, all around: y: the dot in the middle, z: at the horizon */
     vec4 turning[14];                       /* two rotation parameter tables, 28 numbers each (motion.c) */
 };
 
@@ -540,8 +541,22 @@ bool panel_place(uint n, inout vec2 p)
     return p.x >= 0.0 && p.x < 320.0;
 }
 
+/* The sky for what the water mirrors: a turn of 2048 dots across, 512 from the horizon up */
+void whole_sky()
+{
+    bool front;
+    Dot d = turning_dot(ivec2(floor(world.yz + vec2((at.x - 0.5) * 2048.0, (at.y - 1.0) * 512.0))), 1u, reg(0x2Au) >> 8, front);
+    vec3 c = d.there ? d.color : rgb555(vdp2_16(((reg(0xACu) & 7u) << 16 | reg(0xAEu)) << 1));
+    color_out = vec4(offset_color(c, (reg(0x110u) & 16u) != 0u, (reg(0x112u) & 16u) != 0u), 1);
+}
+
 void main()
 {
+    if (world.w == 1.0) {
+        whole_sky();
+        scene_out = world_out = vec4(0);
+        return;
+    }
     vec2 screen = at * size.xy - sides.xz;
     vec2 seen = world.x == 1.0 ? screen : world.yz + (screen - world.yz) * world.x;
     uint calc = reg(0xECu);
