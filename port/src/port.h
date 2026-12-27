@@ -100,8 +100,10 @@ int wide_extra(void);                               /* how many of VDP1's dots m
 int tall_extra(void);                               /* and above and below */
 float panels_out(void);                             /* 0 to 1: how far the panels have moved to the sides */
 void objects_drawn(void);
+extern int wide_only;                               /* what is drawn now, the Saturn wouldn't have: not in SGL's count */
 int map_is_ours(void);                              /* the game draws its map now, but ours is shown */
-s32 ball_on_screen(u32 place, u32 size, int more, int down);
+s32 ball_seen(u32 place, int radius);              /* is it in the wide picture? How deep, or less than 0 */
+int sight(int depth);                               /* how far the picture's corners are at a depth */
 void draw_far_objects(void);                        /* far.c */
 int farther(void);                                  /* how much farther one sees, in the game's units */
 

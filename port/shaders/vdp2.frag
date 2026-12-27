@@ -333,6 +333,12 @@ vec2 turned(uint number, vec2 p, out bool gone)
     float yp = d * back.x + e * back.y + f * back.z + middle.y + move_y;
 
     gone = false;
+    if (T(26u) != 0.0) {                    /* the ground by the camera: motion.c, ground_from() */
+        vec3 at = vec3(p, 1);
+        float below = dot(vec3(T(6u), T(7u), T(8u)), at);
+        gone = below <= 0.0;
+        return vec2(dot(vec3(T(0u), T(1u), T(2u)), at), dot(vec3(T(3u), T(4u), T(5u)), at)) / max(below, 1e-6);
+    }
     if ((coefficients & 1u) != 0u) {
         bool words = (coefficients & 2u) != 0u, in_colors = (reg(0x0Eu) & 0x8000u) != 0u;
         uint base = (reg(0xB6u) >> (number * 8u) & 7u) * (words ? 0x20000u : 0x40000u);

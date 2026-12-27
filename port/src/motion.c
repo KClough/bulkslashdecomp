@@ -30,7 +30,7 @@ typedef struct {
     Thing *things;
     int count, room;
     Matrix view;
-    int in_stage, turning_ok;
+    int in_stage, plain_ground;     /* plain: the ground is where the camera says */
     Turning turning[2];
     float sky[2];
 } Frame;
@@ -71,14 +71,27 @@ void tree_by(int site, int kind, int which, int age)
 
 u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 place, u32 attributes, u32 angle)
 {
-    const u32 from = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
-    const u32 result = library(routine, 3, place, attributes, angle);
-    const u32 to = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
+    const int extra = wide_only;            /* the library's count is for what the Saturn shows */
+    const u32 used = r32u(SGL + 116), models = r16u(SGL + 170);
+    u32 from, to, result;
+
+    if (extra) {
+        sgl_drain();
+        w32u(SGL + 116, 0);
+    }
+    from = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
+    result = library(routine, 3, place, attributes, angle);
+    to = ((r32u(COMMAND_NEXT) | 0x20000000u) - COMMANDS) / 4;
 
     drawn_by(site, kind, which, age);
     if (to > from && from < MOST_COMMANDS)
         command_notes[from] = note;
     note.site = 0;
+    if (extra) {
+        sgl_drain();
+        w32u(SGL + 116, used);
+        w16u(SGL + 170, models);
+    }
     return result;
 }
 
@@ -139,6 +152,8 @@ int moving_sprite(u32 command, const float at[3], u8 *kind)
     *kind = t->kind;
     return now->count - 1;
 }
+
+static int is_plain_ground(void);
 
 /* ---- where it was ---- */
 
@@ -384,6 +399,7 @@ void motion_find(void)
         read_ground(&now->turning[0]);
         read_sky();
     }
+    now->plain_ground = is_plain_ground();
     cut = now->in_stage != before->in_stage || !inverse(now->view, world) || !inverse(before->view, world_before);
     if (!cut) {
         times(before->view, world, camera);
@@ -460,8 +476,103 @@ void motion_next(void)
 
 /* ---- the ground and the sky: VDP2's turning screens ---- */
 
+/* The camera as it is shown: part of the way from the frame before to the newest one */
+static void view_shown(Matrix to, float part)
+{
+    int i, j;
+
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 4; j++)
+            to[i][j] = cut ? now->view[i][j] : before->view[i][j] + (now->view[i][j] - before->view[i][j]) * part;
+}
+
+/* Where a dot of the screen is on the ground's picture: (m[0] * p) / (m[2] * p) and (m[1] * p) / (m[2] * p), with p = x, y, 1;
+ * m[2] * p is less than 0 above the horizon. The ground is flat, at the height 0, and has a dot for 4 of the world's */
+static int ground_from(const Matrix view, double m[3][3])
+{
+    const double corner_x = stage_number == 4 || stage_number == 6 ? 0x1000 : 0, corner_z = corner_x != 0 ? 0x3000 : 0x4000;
+    Matrix world;
+    double way[3][3];               /* the direction of a dot */
+    int i;
+
+    if (!inverse(view, world))
+        return 0;
+    for (i = 0; i < 3; i++) {
+        way[i][0] = world[i][0];
+        way[i][1] = world[i][1];
+        way[i][2] = world[i][2] * screen_width / 2 * 1.7320508 - world[i][0] * screen_width / 2 - world[i][1] * screen_height / 2;
+    }
+    for (i = 0; i < 3; i++) {
+        m[0][i] = ((world[0][3] - corner_x) * way[1][i] - world[1][3] * way[0][i]) / 4;
+        m[1][i] = ((corner_z - world[2][3]) * way[1][i] + world[1][3] * way[2][i]) / 4;
+        m[2][i] = way[1][i];
+    }
+    return world[1][3] < 0;
+}
+
+/* The same by the game's table, as VDP2 does it; 0: nothing is there, -1: this can't tell */
+static int ground_by_table(const Turning *t, int x, int y, double to[2])
+{
+    const float *a = t->at;
+    const u32 how = r16u(0x05F800B4u) & 255u;
+    const int words = how >> 1 & 1;
+    const u32 table_at = (r16u(0x05F800B6u) & 7u) << (words ? 17 : 18);
+    double back[3], size[2], line[3];
+    int i;
+
+    if ((how & 13) != 1)
+        return -1;
+    line[0] = (double)a[23] + (double)a[24] * y + (double)a[25] * x;
+    for (i = 0; i < 2; i++) {
+        const u32 at = 0x05E00000u + ((table_at + ((u32)floor(line[0]) + (u32)i) * (words ? 2 : 4)) & 0x7FFFFu);
+        const u32 n = words ? (u32)r16u(at) << 16 : r32u(at);
+        if (n & 0x80000000u)
+            return 0;
+        size[i] = words ? (n >> 16) / 1024.0 : (n & 0xFFFFFFu) / 65536.0;
+    }
+    size[0] += (size[1] - size[0]) * (line[0] - floor(line[0]));
+    line[0] = a[0] + a[3] * y + a[5] * x - a[13];
+    line[1] = a[1] + a[4] * y + a[6] * x - a[14];
+    line[2] = a[2] - a[15];
+    for (i = 0; i < 3; i++)
+        back[i] = a[13 + i] - a[16 + i];
+    for (i = 0; i < 2; i++)
+        to[i] = size[0] * (a[7 + i * 3] * line[0] + a[8 + i * 3] * line[1] + a[9 + i * 3] * line[2]) +
+                a[7 + i * 3] * back[0] + a[8 + i * 3] * back[1] + a[9 + i * 3] * back[2] + a[16 + i] + a[19 + i];
+    return 1;
+}
+
+/* The game has several tables, for some heights each, and goes from one to another at once. On the way from frame to frame
+ * the ground would jump then. So the camera says where it is, if that is where the table has it */
+static int is_plain_ground(void)
+{
+    double m[3][3], by_table[2];
+    int x, y, i, k;
+
+    if (!settings.smooth_motion || !now->in_stage || !ground_from(now->view, m))
+        return 0;
+    for (y = 20; y < screen_height; y += 60)
+        for (x = 40; x < screen_width; x += 120) {
+            double at[3], across = 0;
+            const int there = ground_by_table(&now->turning[0], x, y, by_table);
+            for (i = 0; i < 3; i++)
+                at[i] = m[i][0] * x + m[i][1] * y + m[i][2];
+            if (there < 0)
+                return 0;
+            if (at[2] < 0.05 * screen_width)                /* too near to the horizon to tell */
+                continue;
+            for (k = 0; k < 2; k++)                         /* how far it is to the next line */
+                across += fabs((at[k] + m[k][1]) / (at[2] + m[2][1]) - at[k] / at[2]);
+            if (!there || fabs(at[0] / at[2] - by_table[0]) > across + 0.5 || fabs(at[1] / at[2] - by_table[1]) > across + 0.5)
+                return 0;
+        }
+    return 1;
+}
+
 void turning_screens(Turning two[2], float part)
 {
+    Matrix view;
+    double m[3][3];
     int i, n = 2;
 
     if (!now->in_stage) {
@@ -472,12 +583,22 @@ void turning_screens(Turning two[2], float part)
         two[1] = now->turning[1];
         n = sky_shown(&two[1], part) ? 1 : 2;
     }
+    if (now->plain_ground) {
+        view_shown(view, part);
+        if (ground_from(view, m)) {
+            for (i = 0; i < 9; i++)
+                two[0].at[i] = (float)m[i / 3][i % 3];
+            two[0].at[26] = 1;
+        }
+    }
     if (part >= 1 || cut)
         return;
     while (n--) {
         Turning *t = &two[n];
         const Turning *b = &before->turning[n];
         float move[NUMBERS];
+        if (t->at[26] != 0)
+            continue;
         for (i = 0; i < NUMBERS; i++) {
             move[i] = t->at[i] - b->at[i];
             if (i == 19 || i == 20)                 /* the sky goes around after 2048 dots */
@@ -533,16 +654,6 @@ float distance_of(float x, float y, float z)
         far += d * d;
     }
     return (float)sqrt(far);
-}
-
-/* The camera as it is shown: part of the way from the frame before to the newest one */
-static void view_shown(Matrix to, float part)
-{
-    int i, j;
-
-    for (i = 0; i < 3; i++)
-        for (j = 0; j < 4; j++)
-            to[i][j] = cut ? now->view[i][j] : before->view[i][j] + (now->view[i][j] - before->view[i][j]) * part;
 }
 
 /* From the world to the camera's space, and from there to that of the frame before; 0: nothing to go by */

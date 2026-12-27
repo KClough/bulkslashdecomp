@@ -448,6 +448,10 @@ static u32 put_model(u32 p)
 {
     const u32 vertices = r32u(p + 4), polygons = r32u(p + 12), used = r32u(SGL + 116), most = r32u(SGL + 136);
 
+    if (wide_only) {
+        draw_model(r32u(p) & ~3u, vertices, r32u(p + 8) & ~3u, polygons, r32u(p + 16) & ~1u, r32u(SGL + 28));
+        return 1;
+    }
     w8u(SGL + 115, 1);
     w16u(SGL + 170, r16u(SGL + 170) + 1u);
     if ((used & 0xFFFF) + vertices <= (most & 0xFFFF) && (used >> 16) + polygons <= most >> 16)

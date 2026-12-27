@@ -14,6 +14,7 @@ static float slide;                 /* of the panels: 1: at the picture's sides 
 static int crossed;                 /* frames until they may go there */
 static u32 hidden_object;           /* one that the game must take for out of sight */
 static u16 hidden_hit;
+int wide_only;
 
 u32 stage_place(int which)
 {
@@ -127,11 +128,12 @@ static void now_hidden(void)
     if (hidden_object)
         w16u(hidden_object + 2, (hidden_hit | 0x100u) & ~1u);
     hidden_object = 0;
+    wide_only = 0;
 }
 
 /* slCheckOnScreen, for a screen with so many more dots on each side, above and below: how far behind the nearest place a ball is, or less than 0.
  * place is its middle, size twice its radius */
-s32 ball_on_screen(u32 place, u32 size, int more, int down)
+static s32 ball_on_screen(u32 place, u32 size, int more, int down)
 {
     const u32 m = r32u(SGL + 28), distance = r32u(SGL + 104), near = distance >> r8u(SGL + 172);
     s32 at[3], middle[2], radius;
@@ -157,6 +159,61 @@ s32 ball_on_screen(u32 place, u32 size, int more, int down)
     return at[2] - (s32)near;
 }
 
+/* The same for the wide picture, but by where its edges really are, and also for what lies beside or partly behind the
+ * camera. What is drawn between two frames was on the way from the last one: so there is some room at the edges */
+s32 ball_seen(u32 place, int radius)
+{
+    enum { ROOM = 40 };
+    const u32 m = r32u(SGL + 28);
+    const double from = screen_width / 2 * 1.7320508, side = screen_width / 2 + extra + ROOM, up = screen_height / 2 + extra_down + ROOM;
+    const double near = (double)(r32u(SGL + 104) >> r8u(SGL + 172)) / 65536, far = r16u(SGL + 112);
+    double at[3];
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        const u32 r = m + (u32)i * 16;
+        at[i] = ((double)r32s(r) * r32s(place) + (double)r32s(r + 4) * r32s(place + 4) + (double)r32s(r + 8) * r32s(place + 8)) / 4294967296.0 +
+                r32s(r + 12) / 65536.0;
+    }
+    if (at[2] + radius < near || at[2] - near > far)
+        return -1;
+    if (fabs(at[0]) * from - at[2] * side > radius * hypot(from, side) || fabs(at[1]) * from - at[2] * up > radius * hypot(from, up))
+        return -1;
+    return at[2] > near + 1 ? (s32)((at[2] - near) * 65536) : 65536;
+}
+
+int sight(int depth)
+{
+    return (int)(depth * hypot(1, (screen_width / 2 + extra) / (screen_width / 2 * 1.7320508)));
+}
+
+/* How far an object's model reaches: some are much larger than what can be hit of them */
+static int reach_of(u32 object)
+{
+    enum { FLAGS = 0, OFFSET = 44, SCALE = 68, MODEL = 102, FRAME = 104, MODELS = 0x06094000 };
+    const u32 model = r8u(object + FLAGS + 1) & 0x80 ? 0 :
+                      r32u(MODELS + (u32)(r16s(object + MODEL) + r16s(object + FRAME)) * 4u);
+    double most = 0, by[3], off[3];
+    u32 i, k, points, count;
+
+    if (model < 0x00200000u || !(points = r32u(model) & ~3u))
+        return 0;
+    count = SDL_min(r32u(model + 4), 4096u);
+    for (k = 0; k < 3; k++) {
+        by[k] = r32s(object + SCALE + k * 4) / 65536.0;
+        off[k] = r32s(object + OFFSET + k * 4) / 65536.0;
+    }
+    for (i = 0; i < count; i++) {
+        double far = 0;
+        for (k = 0; k < 3; k++) {
+            const double d = r32s(points + i * 12 + k * 4) / 65536.0 * by[k] + off[k];
+            far += d * d;
+        }
+        most = SDL_max(most, far);
+    }
+    return (int)SDL_min(sqrt(most), 4000.0);
+}
+
 u32 on_screen(u32 routine, int object, u32 place, u32 size)
 {
     const s32 first = ball_on_screen(place, size, 0, 0);
@@ -170,7 +227,9 @@ u32 on_screen(u32 routine, int object, u32 place, u32 size)
     now_hidden();
     if (first >= 0 || (!extra && !extra_down))
         return (u32)first;
-    wide = ball_on_screen(place, size, extra, extra_down);
+    /* the size is that of what can be hit: there is more to see */
+    wide = ball_seen(place, object ? SDL_max((int)(size >> 16), reach_of(place - 164)) + 32 : (int)(size >> 16) * 4);
+    wide_only = wide >= 0;
     if (wide >= 0 && object) {              /* place is its matrix's, 164 bytes into it */
         hidden_object = place - 164;
         hidden_hit = r16u(hidden_object + 2);
@@ -211,10 +270,11 @@ u32 draw_wide_map(void)
     distance = (r16s(stage_place(SECOND_BATTLE)) ? 0x580 : r16s(stage_place(VIEW_DISTANCE))) + more;
     column = ((eye[0] >> 16) - 0x1000) >> 9;
     row = ((eye[2] >> 16) - 0x1000) >> 9;
-    reach = distance / SQUARE + 2;
+    reach = sight(distance) / SQUARE + 2;
     place = guest_sp -= 16;
     slPushMatrix();
     slLoadMatrix(view);
+    wide_only = 1;
     for (z = SDL_max(row - reach, 0); z <= SDL_min(row + reach, SQUARES - 1); z++)
         for (x = SDL_max(column - reach, 0); x <= SDL_min(column + reach, SQUARES - 1); x++) {
             const int number = (SQUARES - 1 - z) * SQUARES + x;
@@ -228,15 +288,13 @@ u32 draw_wide_map(void)
                 const s32 at_x = (s32)((u32)(r16s(part + 4) + r16s(building)) << 16), at_y = (s32)((u32)r16s(building + 2) << 16);
                 const s32 at_z = (s32)((u32)(r16s(part + 6) + r16s(building + 4)) << 16);
                 const int width = r16s(s), height = r16s(s + 2), depth = r16s(s + 4), size = SDL_max(width, depth);
-                int high = SDL_max(SDL_abs(height) + 64, size);
                 s32 on;
                 if ((s32)model <= 0)
                     continue;
-                high += high >> 1;
                 w32s(place, (u32)at_x);
                 w32s(place + 4, (u32)at_y + ((u32)height << 16));
                 w32s(place + 8, (u32)at_z);
-                on = ball_on_screen(place, (u32)high << 16, extra, extra_down);
+                on = ball_seen(place, (int)sqrt((double)width * width + (double)height * height + (double)depth * depth));
                 if (!camera && SDL_abs((at_x >> 16) - (eye[0] >> 16)) < width && SDL_abs((at_z >> 16) - (eye[2] >> 16)) < depth)
                     on = 0x1000000;                         /* one is in it */
                 if (on <= 0 || on >= (size + distance) << 16)
@@ -251,5 +309,6 @@ u32 draw_wide_map(void)
     slPopMatrix();
     guest_sp += 16;
     draw_far_objects();
+    wide_only = 0;
     return 0;
 }

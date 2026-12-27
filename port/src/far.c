@@ -173,7 +173,7 @@ static void draw_look(const Look *l, int number, int distance)
             continue;
         memcpy(at(m), p->matrix, 48);
         slLoadMatrix(view);
-        on = ball_on_screen(m + 36, (u32)p->size << 16, wide_extra(), tall_extra());
+        on = ball_seen(m + 36, p->size + 32);
         if (on < 0 || on >> 16 >= distance)
             continue;
         slMultiMatrix(m);
@@ -198,7 +198,7 @@ void draw_far_objects(void)
         memset(looks, 0, sizeof looks);
         looks_stage = stage_number;
     }
-    if (stage_number < 0 || !settings.far_objects || r16u(stage_place(NO_NEW_OBJECTS)))
+    if (stage_number < 0 || (!settings.far_objects && !wide_extra()) || r16u(stage_place(NO_NEW_OBJECTS)))
         return;
     list = stage_place(PLACED_OBJECTS);
     count = SDL_min(r16u(list + COUNT), MOST);
@@ -213,7 +213,7 @@ void draw_far_objects(void)
             continue;
         if (SDL_abs((at_x >> 9) - (x >> 9)) <= 2 && SDL_abs((at_z >> 9) - (z >> 9)) <= 2)
             continue;                           /* the game's own are here */
-        if (SDL_abs(at_x - x) > distance + SQUARE || SDL_abs(at_z - z) > distance + SQUARE)
+        if (SDL_abs(at_x - x) > sight(distance) + SQUARE || SDL_abs(at_z - z) > sight(distance) + SQUARE)
             continue;
         if (looks[i].state == NEW && wanted) {
             wanted--;

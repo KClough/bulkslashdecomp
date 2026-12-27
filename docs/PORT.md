@@ -99,6 +99,11 @@ night mode); "Original preset", or `--original`, turns them off again.
   A thing whose age started again is another one with the same number, and isn't moved from there to here; nor is smoke that
   the game puts elsewhere at once. When the system holds a picture up for some milliseconds, the clock doesn't jump with it.
   The game's own bumps (it pushes the player out of what is touched) are as they were.
+  The game has several tables for the ground, for some heights each, and changes them at once, so in jumps and flight the ground
+  jumped between two frames. With smooth motion the camera says where it is (`ground_from()`), if the table agrees.
+- **Wide pictures** (`src/wide.c`): what the game decides by what is on the screen is as on the Saturn; what is drawn goes by
+  the picture's real edges, by how large a model is, and also for what is beside the camera (`ball_seen()`). SGL's count of
+  what the Saturn can draw leaves these out, or else the player or shots would be missing (`wide_only`).
 - **The ground and the sky are on time**: what VDP1 draws is seen a frame later on the Saturn, so the game shows VDP2's
   ground and sky a frame late as well. The port has no such delay, so it shows the ground of the newest frame
   (`read_ground()` in `src/motion.c`: exactly the table the game sends a frame later), or else buildings would slide on it.

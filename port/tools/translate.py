@@ -1168,6 +1168,10 @@ def for_english(name, count, text):
         text, n = re.subn(r'\b112\b', 'radar_buttons()', text)
         if n != RADAR_BUTTONS[name]:
             raise SystemExit(f'{name}: 112 is there {n} times')
+    if name == 'draw_sparks':               # flat ones are left out at the sides of a wider picture
+        text, n = re.subn(r'< 192\)(.*)< 160\)', r'< 192 + wide_extra() * 4)\1< 160 + tall_extra() * 4)', text)
+        if n != 1:
+            raise SystemExit('draw_sparks: the sides')
     if name == 'map_task':
         text, n = re.subn(r'\n( *)w32s\((0x[0-9A-F]+u), \(u32\)0\);\n( *)\}\n( *)else', r'\n\1w32s(\2, (u32)english);\n\3}\n\4else', text)
         if n != 1:

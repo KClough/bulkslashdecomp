@@ -43,6 +43,8 @@ void drawn_by(int site, int kind, int which, int age);
 void tree_by(int site, int kind, int which, int age);
 u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 place, u32 attributes, u32 angle);
 u32 on_screen(u32 routine, int object, u32 place, u32 size);
+int wide_extra(void);
+int tall_extra(void);
 void before_map(void);
 u32 draw_wide_map(void);
 
