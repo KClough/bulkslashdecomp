@@ -475,6 +475,8 @@ static void set_size(int w, int h)
     asked_x = x;
     asked_y = y;
     least = y > h ? (float)h / (float)y : 1;
+    if (pace_stage())                       /* the game loads: nobody sees that it takes a moment */
+        at_once = 1;
     if (pace_ease() < 1 && y > h) {
         const float by = SDL_max(pace_ease(), least);
         x = (int)lroundf((float)x * by);

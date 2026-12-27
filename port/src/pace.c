@@ -168,11 +168,26 @@ static float usual(void)
     return sorted[n * 3 / 4];
 }
 
-/* For how many of the monitor's turns each picture stays; refresh: how long one is */
-int pace_turns(Uint64 refresh)
+/* A stage begins as the last one was, menus are easy. 1: it is another size then */
+int pace_stage(void)
 {
     static int in_stage;
     static float stage_ease;                /* the first one begins with few lines: more come soon, if the card can */
+    const float was = ease;
+
+    if (!thread || in_stage == (stage_number >= 0))
+        return 0;
+    in_stage = !in_stage;
+    if (!in_stage)
+        stage_ease = ease;
+    ease = in_stage ? SDL_max(stage_ease, render_least()) : 1;
+    pace_forget();
+    return settings.auto_resolution && ease != was;
+}
+
+/* For how many of the monitor's turns each picture stays; refresh: how long one is */
+int pace_turns(Uint64 refresh)
+{
     const float budget = (float)((double)refresh / 1e6), least = render_least();
     const Uint64 now = SDL_GetTicksNS();
     float here[WORKS], card;
@@ -185,14 +200,6 @@ int pace_turns(Uint64 refresh)
     SDL_memcpy(here, took, sizeof here);
     took_count = 0;
     SDL_UnlockMutex(lock);
-    if (in_stage != (stage_number >= 0)) {  /* a stage begins as the last one was, menus are easy */
-        in_stage = !in_stage;
-        if (!in_stage)
-            stage_ease = ease;
-        ease = in_stage ? SDL_max(stage_ease, least) : 1;
-        pace_forget();
-        return turns;
-    }
     for (i = 0; i < n; i++) {
         perf_card(here[i]);
         if (skip)                           /* the first ones may still be as before */

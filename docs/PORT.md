@@ -136,7 +136,7 @@ night mode); "Original preset", or `--original`, turns them off again.
   A card with little to do runs slower to save power, so what it takes then says little: now and then fewer turns are tried, less
   often each time that fails; and only a card that is late for half a second has too much to do.
   It gets fewer lines then, but fewer pictures only after 4 seconds: with less to do it would get slower still, and stay so. The
-  first stage begins with the fewest lines, and more come soon. After the menu it starts to measure
+  first stage begins with the fewest lines, and more come soon. That size is there from its first picture on (`pace_stage()`). After the menu it starts to measure
   anew. In the same way a few more lines are tried now and then, until the card takes longer in earnest. Then it goes back to
   what it could do, and waits longer each time, up to 4 minutes. For another number of lines one of the 14 pictures needed is made at a time, so that nothing stops. A stage begins with the lines the last one ended with.
 - **Loading ahead**: a thread reads all files of the disc after the start (`disc_read_ahead()` in `src/disc.c`), but not films

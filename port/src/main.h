@@ -88,6 +88,7 @@ void pace_end(void);
 void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown);
 int pace_turns(Uint64 refresh);
 float pace_ease(void);
+int pace_stage(void);
 void pace_forget(void);
 void pace_rest(int menu);
 
