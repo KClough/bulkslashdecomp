@@ -40,6 +40,8 @@ typedef struct { u8 state, count, near; Part parts[PARTS]; } Look;       /* near
 static Look looks[MOST];
 static int looks_stage = -1;
 
+void far_forget(void) { looks_stage = -1; }
+
 static int stands(int kind)
 {
     int i;

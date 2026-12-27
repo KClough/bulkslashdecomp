@@ -55,7 +55,7 @@ STAGE_PLACES = ('view_matrix cameras camera view_distance far_fade_distance map_
                 'talk_scene second_battle stage sky_x sky_y '
                 'ground_matrix slCurRpara slScrMatSet player paused '
                 'objects init_objects new_object object_task placed_objects object_placed room strength no_new_objects '
-                'load_map_square map_middle_x map_middle_z').split()
+                'load_map_square map_middle_x map_middle_z player_shots').split()
 
 
 # ---------------------------------------------------------------- the preprocessor, as much as match/ needs

@@ -31,7 +31,7 @@ static jmp_buf out;
 extern int pilot_stage, pilot_hit, pilot_every;
 extern const char *pilot_folder;
 static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
-static int hash_every, say_pictures;
+static int hash_every, say_pictures, restart_at = -1;   /* --restart-at N: once, and the frames are counted from 0 again */
 int say_rumble;
 int pilot_frame(void);
 u16 pilot_buttons(void);
@@ -40,6 +40,7 @@ u16 pilot_buttons(void);
 static SDL_IOStream *log_file;
 static char other_text[1024];
 static SDL_AtomicInt other_failed;
+static int started;                         /* the game's main has run */
 static int starting = 1;                    /* the game doesn't run yet */
 
 void log_line(const char *format, ...)
@@ -80,6 +81,7 @@ void fail(const char *format, ...)
 const char *save_folder(void) { return folder ? folder : ""; }
 
 void quit_game(void) { longjmp(out, 1); }
+static void restart_game(void) { longjmp(out, 2); }
 
 u32 host_call(u32 which, u32 a, u32 b, u32 c, u32 d)
 {
@@ -286,10 +288,13 @@ static void menu(void)
     sound_pause(0);
     next_frame = SDL_GetTicksNS();
     was_menu = 1;
+    if (menu_restarts())
+        restart_game();
 }
 
 void frame_shown(int blanks)
 {
+    cheats_frame();
     render_new();
     rumble_frame();
     events();
@@ -317,6 +322,13 @@ void frame_shown(int blanks)
         for (a = 0x06022000u; a < 0x06094000u; a += 4)
             h = (h ^ r32u(a)) * 16777619u;
         printf("hash %d %08X\n", shown, (unsigned)h);
+    }
+#endif
+#ifdef PILOT
+    if (shown == restart_at) {
+        restart_at = -1;
+        shown = 0;
+        restart_game();
     }
 #endif
     if (shown == last) {
@@ -371,6 +383,23 @@ static void load_main(void)
     w32u(A_BIOS_BUP_VECTOR_ADDRESS, HOST_CALLS + 0x800);
     for (i = 1; i < 11; i++)
         w32u(HOST_CALLS + 0x800 + i * 4, HOST_CALLS + (HOST_BUP_INIT + i) * 4);
+}
+
+/* Everything as if the program had just started, but for the window, the settings and the saves */
+static void forget_all(void)
+{
+    log_line("the game starts again");
+    sound_forget();
+    movie_forget();
+    gfs_forget();
+    motion_forget();
+    sgl_forget();
+    far_forget();
+    wide_forget();
+    cheats_forget();
+    sh2_forget();
+    memory_forget();
+    load_main();
 }
 
 /* ---- which disc ---- */
@@ -623,6 +652,8 @@ int main(int count, char **args)
             say_pictures = 1;
         else if (!strcmp(a, "--say-rumble"))
             say_rumble = 1;
+        else if (!strcmp(a, "--restart-at"))
+            restart_at = SDL_atoi(next), i++;
         else if (!strcmp(a, "--hash"))
             hash_every = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-folder"))
@@ -685,8 +716,12 @@ int main(int count, char **args)
     load_main();
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
-    if (!setjmp(out))
+    if (setjmp(out) != 1) {                                 /* 2: again */
+        if (started)
+            forget_all();
+        started = 1;
         call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
     sound_close();
     render_end();
     input_close();

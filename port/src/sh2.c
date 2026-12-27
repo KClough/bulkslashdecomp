@@ -2,6 +2,7 @@
  * and tests/library.c checks the ones that have C against the originals with it. The game itself is never run by it. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdarg.h>
 #include "port.h"
 
@@ -10,6 +11,14 @@
 static u32 R[16], GBR = 0x060FFC00u, VBR = 0x06000000u, MACH, MACL, PR;
 static u32 T, S, Q, M;
 u32 sh2_steps;
+
+void sh2_forget(void)
+{
+    memset(R, 0, sizeof R);
+    GBR = 0x060FFC00u;
+    VBR = 0x06000000u;
+    MACH = MACL = PR = T = S = Q = M = 0;
+}
 
 /* Of the chip's own devices the libraries need the division unit and the copying */
 static u32 load(u32 a)

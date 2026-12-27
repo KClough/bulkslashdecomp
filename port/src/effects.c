@@ -149,7 +149,7 @@ static int wanted(void)
 int effects_are_ours(void) { return ready && wanted(); }
 
 /* Other sounds come into the memory, or all stop */
-void effects_forget(void) { stale = 1; ready = 0; memset(sounds, 0, sizeof sounds); }
+void effects_forget(void) { stale = 1; ready = 0; wanted_first = -1; memset(sounds, 0, sizeof sounds); }
 void effects_stop(void) { memset(sounds, 0, sizeof sounds); }
 
 static Sound *start(int id)

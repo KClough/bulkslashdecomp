@@ -19,6 +19,17 @@ enum { HOST_NOTHING, HOST_EXIT, HOST_BUP_INIT };    /* the other backup routines
 
 /* base.c */
 void memory_init(void);
+void memory_forget(void);                           /* all as at the start, for a new one; so do the others: */
+void sh2_forget(void);
+void gfs_forget(void);
+void sgl_forget(void);
+void motion_forget(void);
+void wide_forget(void);
+void far_forget(void);
+void movie_forget(void);
+void sound_forget(void);
+void cheats_forget(void);
+void cheats_frame(void);
 void set_overlay(const char *file);
 extern const Program *overlay;
 
@@ -92,7 +103,7 @@ u32 stage_place(int which);
 enum { VIEW_MATRIX, CAMERAS, CAMERA, VIEW_DISTANCE, FAR_FADE, MAP_PARTS, BUILDING_SIZES, BUILDING_HIDDEN, TALK_SCENE,
        SECOND_BATTLE, STAGE, SKY_X, SKY_Y, GROUND_MATRIX, SET_SCREEN, SET_SCREEN_MATRIX,
        PLAYER, PAUSED, OBJECTS, INIT_OBJECTS, NEW_OBJECT, OBJECT_TASK, PLACED_OBJECTS, OBJECT_PLACED, ROOM, STRENGTH,
-       NO_NEW_OBJECTS, LOAD_MAP_SQUARE, MAP_MIDDLE_X, MAP_MIDDLE_Z };
+       NO_NEW_OBJECTS, LOAD_MAP_SQUARE, MAP_MIDDLE_X, MAP_MIDDLE_Z, PLAYER_SHOTS };
 int frame_number(void);
 int play_state(void);                               /* 0: menus and the like, 1: the player is the robot, 2: the plane */
 void wide_frame(void);                              /* once for each of the game's frames */

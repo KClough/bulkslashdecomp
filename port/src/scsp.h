@@ -8,6 +8,7 @@
 enum { SCSP_RATE = 44100 };
 
 void scsp_reset(void);
+void scsp_forget(void);                                 /* the same, as at the start of the program */
 void scsp_power(int on);                                /* starts the driver from the beginning, or stops it */
 /* the next samples, left and right in turn; cd: the CD's, or 0 */
 void scsp_run(s16 *out, int samples, const s16 *cd);

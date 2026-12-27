@@ -516,6 +516,13 @@ void scsp_reset(void)
     chip->cpu_on = 0;
 }
 
+void scsp_forget(void)
+{
+    memset(chip, 0, sizeof *chip);
+    chip->noise = 1;
+    scsp_reset();
+}
+
 void scsp_power(int on)
 {
     if (on)

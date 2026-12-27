@@ -13,7 +13,8 @@
 #endif
 
 u8 *memory;
-u32 guest_sp = 0x06001C00u + 0x01B00000u;     /* out of the way of the 1 MB the game uses */
+#define STACK (0x06001C00u + 0x01B00000u)
+u32 guest_sp = STACK;                         /* out of the way of the 1 MB the game uses */
 const Program *overlay;
 
 void memory_init(void)
@@ -31,6 +32,18 @@ void memory_init(void)
         fail("Not enough memory");
     for (i = 0; i < text_count; i++)
         memcpy(at(texts[i].address), texts[i].bytes, (size_t)texts[i].size);
+}
+
+void memory_forget(void)
+{
+#ifdef _WIN32
+    VirtualFree(memory, 0, MEM_RELEASE);
+#else
+    munmap(memory, MEMORY_SIZE);
+#endif
+    guest_sp = STACK;
+    overlay = 0;
+    memory_init();
 }
 
 void set_overlay(const char *file)

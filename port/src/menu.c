@@ -23,15 +23,16 @@ static const char *const calm[] = { "Saturn", "Calm" };
 static const char *const many[] = { "Two", "All" };
 static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
-enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, MAIN, PAGES, NOWHERE };
+enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS, MAIN, PAGES, NOWHERE };
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
 static const char *const styles[] = { "Original", "Modern" };
+static const char *const weapons[] = { "Found ones", "Flame", "Laser", "Napalm" };
 static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
-static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "SETTINGS" };
-static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons" };
+static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "CHEATS", "SETTINGS" };
+static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons", "Cheats" };
 static const char *const link_helps[] = { "Aspect ratio, resolution, full screen, FPS", "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
-    "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad" };
+    "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad", "Energy, time, weapons" };
 typedef struct {
     int page;
     const char *name, *key, *help;
@@ -84,13 +85,19 @@ static const Line lines[] = {
     { CONTROLS, "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
     { CONTROLS, "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
     { CONTROLS, "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
+    { CHEATS, "Infinite energy", "energy_stays", "Hits do no harm", &settings.energy_stays, 0, 1, off_on },
+    { CHEATS, "Infinite time", "time_stays", "The clock of a stage stands still", &settings.time_stays, 0, 1, off_on },
+    { CHEATS, "Infinite weapons", "weapon_stays", "A weapon you find never runs out", &settings.weapon_stays, 0, 1, off_on },
+    { CHEATS, "Weapon", "weapon", "The robot always has this one, and it never runs out", &settings.weapon, 0, 3, weapons },
+    { CHEATS, "Strong shots", "strong_shots", "Yours do four times the damage", &settings.strong_shots, 0, 1, off_on },
     { NOWHERE, "", "window_width", "", &settings.window_width, 0, 16384, NULL },
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
 enum { LINES = SDL_arraysize(lines), LINKS = MAIN };
-enum { SATURN = LINKS, MODERN, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
+enum { SATURN = LINKS, MODERN, RESTART, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
 /* The first list leads to a page for each subject, which ends with the way back */
 static int shown, page = MAIN, line;
+static int sure, restarts;          /* sure: Restart was pressed once */
 static int slot, asking;            /* on the page of the buttons: which of a button's places; what is pressed next goes there */
 static SDL_Surface *picture;
 static SDL_Renderer *pen;
@@ -296,11 +303,19 @@ void settings_write_window(void)
 
 int menu_shown(void) { return shown; }
 
+int menu_restarts(void)
+{
+    const int yes = restarts;
+
+    restarts = 0;
+    return yes;
+}
+
 void menu_open(void)
 {
     shown = 1;
     page = MAIN;
-    line = asking = 0;
+    line = asking = sure = 0;
 }
 
 static void close(void)
@@ -328,6 +343,11 @@ static void preset(const Settings *s)
     settings.mouse = was.mouse;
     settings.mouse_speed = was.mouse_speed;
     settings.invert_mouse = was.invert_mouse;
+    settings.energy_stays = was.energy_stays;
+    settings.time_stays = was.time_stays;
+    settings.weapon_stays = was.weapon_stays;
+    settings.weapon = was.weapon;
+    settings.strong_shots = was.strong_shots;
     settings.full_screen = was.full_screen;
     settings.show_fps = was.show_fps;
     settings.window_width = was.window_width;
@@ -361,6 +381,12 @@ static void press(void)
     if (page == MAIN && line < LINKS) {
         page = line;
         line = slot = 0;
+    } else if (page == MAIN && line == RESTART) {
+        if (sure) {
+            restarts = 1;
+            close();
+        }
+        sure = !sure;
     } else if (page == MAIN && line != LEAVE)
         preset(line == SATURN ? &as_on_the_saturn : &modern);
     else if (line == rows() - 1)
@@ -385,7 +411,7 @@ void menu_place(float x, float y, float size)
 }
 
 enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
-static float step_of(void) { return page == ON_PAD ? 10 : 14; }
+static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN ? 13 : 14; }
 static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
 static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
 static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }
@@ -498,6 +524,8 @@ int menu_event(const SDL_Event *e)
         press();
     else if (clear && page == ON_PAD && line < BUTTONS)
         input_bind(line, slot, 0);
+    if (page != MAIN || line != RESTART)
+        sure = 0;
     return 1;
 }
 
@@ -592,7 +620,7 @@ static void draw_row(int row)
 
     if (page == MAIN) {
         write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Original preset" : row == MODERN ?
-              "Modern preset" : "Back to the game");
+              "Modern preset" : row == RESTART ? (sure ? "Restart: press again" : "Restart the game") : "Back to the game");
         if (row < LINKS)
             write(RIGHT - 24, y, here, ">");
     } else if (row == rows() - 1)
@@ -650,7 +678,8 @@ SDL_Surface *menu_picture(void)
         help = slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
         help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
-            "Widescreen, smooth motion, effects, better sound" : "";
+            "Widescreen, smooth motion, effects, better sound" : line == RESTART ?
+            (sure ? "Move away or press Esc to cancel" : "From the title. This run is lost, your saves stay") : "";
     else if (line == rows() - 1)
         help = "";
     else if (page == ON_PAD)

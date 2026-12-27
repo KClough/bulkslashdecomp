@@ -65,6 +65,19 @@ static Quad *new_quad(void)
 /* What is farther is drawn first; at the same depth what came first, but the polygons of one model backwards */
 static u32 group;
 
+void sgl_forget(void)
+{
+    quad_count = transfer_count = 0;
+    group = 0;
+    depth_before = 0;
+    seen = 277;
+    memset(&view, 0, sizeof view);
+    memset(&first_view, 0, sizeof first_view);
+    memset(windows, 0, sizeof windows);
+    screen_width = 320;
+    screen_height = 224;
+}
+
 static void sort_by(Quad *q, int depth, u32 number)
 {
     q->depth = (u32)(0x7FFF - (depth & 0x7FFF));

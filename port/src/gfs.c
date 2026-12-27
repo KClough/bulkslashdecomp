@@ -11,6 +11,12 @@ static struct {
 } handles[HANDLES];
 static u32 music_file;
 
+void gfs_forget(void)
+{
+    memset(handles, 0, sizeof handles);
+    music_file = 0;
+}
+
 static int file_of(u32 gfs) { return gfs && gfs <= HANDLES ? handles[gfs - 1].file - 1 : -1; }
 
 /* Reads up to size bytes at a sector of a file; returns how many */

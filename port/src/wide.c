@@ -16,6 +16,14 @@ static u32 hidden_object;           /* one that the game must take for out of si
 static u16 hidden_hit;
 int wide_only;
 
+void wide_forget(void)
+{
+    stage_number = -1;
+    hidden_object = 0;
+    hidden_hit = 0;
+    wide_only = crossed = 0;
+}
+
 u32 stage_place(int which)
 {
     const u32 *p = &stage_places[stage_number].view_matrix;

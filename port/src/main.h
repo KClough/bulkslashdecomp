@@ -37,6 +37,8 @@ typedef struct {
     int swap_sticks;                /* 0 to 2: never, as the plane, always: each does what the other did */
     int invert_left, invert_right;  /* the same: up is down */
     int mouse, mouse_speed, invert_mouse;           /* it steers; 1 to 10 */
+    int energy_stays, time_stays, weapon_stays, strong_shots;   /* cheats.c */
+    int weapon;                     /* 0: what the player finds; 1 to 3 */
     int window_width, window_height;                /* 0: not set yet */
 } Settings;
 extern Settings settings;
@@ -53,6 +55,7 @@ void settings_help(void);
 void settings_set(const char *text);  /* lines of NAME VALUE */
 int menu_event(const SDL_Event *e); /* 1: it was for the menu */
 int menu_shown(void);
+int menu_restarts(void);            /* 1, once: the player wants the game to start again */
 void menu_open(void);
 void menu_place(float x, float y, float size);      /* where its picture is in the window, and how large a dot of it */
 SDL_Surface *menu_picture(void);    /* 320 by 240 */

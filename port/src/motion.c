@@ -624,6 +624,22 @@ void motion_find(void)
 
 int motion_cut(void) { return cut; }
 
+void motion_forget(void)
+{
+    int i;
+
+    for (i = 0; i < 2; i++)
+        frames[i].count = frames[i].in_stage = frames[i].plain_ground = 0;
+    for (i = 0; i < EASED; i++)
+        eased[i].left = 0;
+    cut = 1;
+    note.site = 0;
+    tree = tree_calls = 0;
+    tree_age = 0;
+    memset(calls, 0, sizeof calls);
+    motion_commands();
+}
+
 void motion_next(void)
 {
     Frame *f = before;

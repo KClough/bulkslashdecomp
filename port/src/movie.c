@@ -64,6 +64,8 @@ static void close_film(void)
     memset(&film, 0, sizeof film);
 }
 
+void movie_forget(void) { close_film(); }
+
 u32 CPK_Init(void) { return 1; }
 u32 CPK_SetErrFunc(u32 routine, u32 object) { (void)routine; (void)object; return 0; }
 u32 CPK_VblIn(void) { return 0; }

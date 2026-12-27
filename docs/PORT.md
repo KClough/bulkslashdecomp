@@ -145,7 +145,14 @@ night mode); "Original preset", or `--original`, turns them off again.
   1 to 1.6 dB nearer to the original in a test with a made-up voice.
 - **Volumes** for music, effects and voices, and a **night mode**. The mix is held under the limit instead of clipping.
 
-The game doesn't notice any of it: what it decides by what is on the screen is still worked out for 320 dots.
+## Cheats and starting again
+- **Cheats** (`src/cheats.c`), each with its own line: infinite energy, time and weapons, a weapon of your choice for the robot, four
+  times stronger shots. After each frame of a stage they set the game's own variables; not in its demos. The presets leave them alone.
+- **Restart the game**: the window, settings and saves stay; every part of the port forgets what it knew (`forget_all()` in
+  `src/main.c`), and the game's main starts again. In the pilot build `--restart-at N` does it at frame N: all variables, the picture
+  and the sound are then the same as after a fresh start.
+
+The game doesn't notice any of the modern features: what it decides by what is on the screen is still worked out for 320 dots.
 In the pilot build, `--hash N` prints a sum of the game's variables every N frames: it is the same for all settings.
 
 ## State
