@@ -233,6 +233,7 @@ static void draw_model(u32 points, u32 point_count, u32 polygons, u32 polygon_co
         q = new_quad();
         q->thing = thing;
         q->model = 1;
+        q->hud = (thing_kind(thing) & (FLAT | AT_A_PLACE)) == FLAT;
         q->shine = (u8)(thing_kind(thing) & (SHINES | SHINES_A_LITTLE));
         q->front = view.distance / (float)(4 << view.level);
         q->control = r16u(look + 10);
@@ -295,6 +296,7 @@ static void draw_sprite(u32 c, int turned)
     q->flat = !(kind & IN_THE_WORLD);
     q->shine = kind & (SHINES | SHINES_A_LITTLE);
     q->radar = (kind & ON_THE_RADAR) != 0;
+    q->hud = !(kind & (IN_THE_WORLD | AT_A_PLACE));
     q->control = (u16)((direction & 0x30) | 2);
     q->mode = r16u(c + 12);
     q->color = r16u(c + 14);
@@ -320,6 +322,7 @@ static void draw_command(u32 s)
     int i;
 
     q->control = r16u(s);
+    q->hud = 1;
     q->mode = r16u(s + 4);
     q->color = r16u(s + 6);
     q->picture = r16u(s + 8);
@@ -469,7 +472,7 @@ static u32 put_model(u32 p)
     w16u(SGL + 170, r16u(SGL + 170) + 1u);
     if ((used & 0xFFFF) + vertices <= (most & 0xFFFF) && (used >> 16) + polygons <= most >> 16)
         w32u(SGL + 116, used + (polygons << 16) + vertices);
-    else if (!wide_extra() && !farther())       /* more than the Saturn could draw: it isn't seen */
+    else if (!more_to_see() && !farther())       /* more than the Saturn could draw: it isn't seen */
         return 0;
     if (map_is_ours())
         return 1;

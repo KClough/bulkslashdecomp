@@ -71,6 +71,7 @@ typedef struct {
     u8 window;
     u32 depth, group, number;                       /* what they are sorted by */
     int thing;                                      /* what it is a part of (motion.c), or -1 */
+    u8 hud;                                                       /* it doesn't change with the field of view */
     u8 flat, radar, model, shine;                                 /* a picture on the screen; one that goes with the radar */
     float before_x[4], before_y[4], before_w[4];    /* where it was a frame ago */
 } Quad;
@@ -113,6 +114,10 @@ int play_state(void);                               /* 0: menus and the like, 1:
 void wide_frame(void);                              /* once for each of the game's frames */
 int wide_extra(void);                               /* how many of VDP1's dots more on each side */
 int tall_extra(void);                               /* and above and below */
+float zoomed_out(void);                             /* the field of view: so many times as much of the world is in the picture */
+int more_to_see(void);                              /* than on the Saturn */
+int world_extra(void);                              /* wide_extra() and tall_extra() for the world, in its own dots */
+int world_extra_down(void);
 float panels_out(void);                             /* 0 to 1: how far the panels have moved to the sides */
 void objects_drawn(void);
 extern int wide_only;                               /* what is drawn now, the Saturn wouldn't have: not in SGL's count */

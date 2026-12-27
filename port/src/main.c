@@ -216,12 +216,14 @@ static Uint64 refresh_time(void)
 /* A picture for as long as the monitor shows it. Where nothing waits for the monitor, or it isn't as fast as it says, a
  * steady clock does */
 static int blanks_now;                      /* how many the frame lasts */
+static int turns = 1;                       /* of the monitor, for each picture: pace.c */
 
 static void show_at(float part)
 {
     static Uint64 tick;
-    const Uint64 refresh = refresh_time();
+    const Uint64 refresh = refresh_time() * (Uint64)turns;
     Uint64 now;
+    int i;
 
 #ifdef PILOT
     if (say_pictures)
@@ -229,6 +231,8 @@ static void show_at(float part)
 #endif
     movie_at(part * (float)blanks_now);
     render_frame(part);
+    for (i = 1; i < turns; i++)
+        render_stay();
     now = SDL_GetTicksNS();
     tick += refresh;
     if (tick > now + refresh * 2 || tick + refresh * 4 < now)      /* a little late: it catches up */
@@ -237,6 +241,14 @@ static void show_at(float part)
         wait_until(tick);
     else
         tick = (Uint64)((Sint64)tick + (Sint64)(now - tick) / 16);
+}
+
+static Uint64 one_picture(void)
+{
+    const Uint64 refresh = refresh_time();
+
+    turns = pace_turns(refresh);
+    return refresh * (Uint64)turns;
 }
 
 /* Shows a frame for as long as it lasts, moving from the one before to it. The system and the driver now and then hold
@@ -248,7 +260,7 @@ static void show_moving(int blanks)
     static Uint64 took;                     /* one picture, on average */
     static int slow;
     static Uint64 clock;                    /* when the picture is seen; steadier than the time render_frame returns */
-    const Uint64 length = (Uint64)blanks * 1001000000ull / 60, refresh = refresh_time(), end = due(blanks), start = end - length;
+    const Uint64 length = (Uint64)blanks * 1001000000ull / 60, refresh = one_picture(), end = due(blanks), start = end - length;
     const int even = (int)((length + refresh / 2) / refresh);   /* so many pictures for each frame, if that comes out */
     Uint64 now = SDL_GetTicksNS();
     int i, count = even;

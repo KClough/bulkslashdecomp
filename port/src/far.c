@@ -206,7 +206,7 @@ static void draw_all_far(void)
         memset(looks, 0, sizeof looks);
         looks_stage = stage_number;
     }
-    if (stage_number < 0 || (!settings.far_objects && !wide_extra()) || r16u(stage_place(NO_NEW_OBJECTS)))
+    if (stage_number < 0 || (!settings.far_objects && !more_to_see()) || r16u(stage_place(NO_NEW_OBJECTS)))
         return;
     list = stage_place(PLACED_OBJECTS);
     count = SDL_min(r16u(list + COUNT), MOST);

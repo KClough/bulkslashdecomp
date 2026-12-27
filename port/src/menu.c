@@ -3,8 +3,8 @@
 #include "main.h"
 #include "input.h"
 
-const Settings as_on_the_saturn = { .sampling = 1, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+const Settings as_on_the_saturn = { .sampling = 1, .auto_resolution = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .auto_resolution = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
                           .glow = 1, .explosion_light = 1, .corners = 1, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -45,6 +45,8 @@ static const Line lines[] = {
     { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
     { SCREEN, "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
     { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
+    { SCREEN, "Auto resolution", "auto_resolution", "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
+    { SCREEN, "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
     { SCREEN, "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
@@ -373,6 +375,8 @@ static void change(int by)
         slot = (slot + by + SLOTS) % SLOTS;
     else if (l) {
         const int count = l->high - l->low + 1;
+        if (l->value == &settings.fov)
+            by *= 5;
         *l->value = l->words ? l->low + (*l->value - l->low + by + count) % count : SDL_clamp(*l->value + by, l->low, l->high);
     }
 }
@@ -423,7 +427,7 @@ void menu_place(float x, float y, float size)
 }
 
 enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
-static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN ? 12 : 14; }
+static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN || rows() > 12 ? 12 : 14; }
 static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
 static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
 static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }
@@ -679,9 +683,9 @@ SDL_Surface *menu_picture(void)
     for (i = 0; page == ON_PAD && i < SLOTS; i++)
         write(cell_x(i), top + TITLE + 3, 0, heads[i]);
     if (page == MAIN)
-        fill(LEFT + 8, row_y(SATURN) - 4, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+        fill(LEFT + 8, row_y(SATURN) - 3, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     if (page != ON_PAD)
-        fill(LEFT + 8, row_y(rows() - 1) - 4, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
+        fill(LEFT + 8, row_y(rows() - 1) - 3, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, RIGHT - LEFT - 6, step_of(), 40, 72, 150, 255);
     fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, 3, step_of(), 255, 220, 60, 255);
     for (i = 0; i < rows(); i++)

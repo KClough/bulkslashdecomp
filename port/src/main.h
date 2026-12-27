@@ -9,6 +9,8 @@ typedef struct {
     int shape;                      /* of a stage's picture: 4:3, 16:10, 16:9, 21:9, 32:9, the window's */
     int panels_out;                 /* the panels are at its sides */
     int resolution;                 /* 0: the window's, 1: the Saturn's, then more and more lines */
+    int auto_resolution;            /* pace.c: fewer lines when the card is too slow, but as many as the window has */
+    int fov;                        /* degrees across a 4:3 picture; the game's are 60 */
     int sampling;                   /* 1 to 4: so many dots across and down for one of those */
     int smooth_motion;              /* as many pictures as the monitor shows */
     int far_view;                   /* 0 to 2: so many times farther */
@@ -75,11 +77,20 @@ enum { TIME_GAME, TIME_FAR, TIME_MOTION, TIME_SOUND, TIME_PICTURE, TIME_WAIT, TI
 int perf_on(void);
 void perf_add(int what, Uint64 from);           /* from then until now */
 void perf_picture(int width, int height);
-void perf_skip(void);
+void perf_card(float ms);           /* the card drew a picture in so long */
 void perf_frame(int blanks);
 void perf_pause(void);
 
+/* pace.c */
+void pace_begin(SDL_GPUDevice *device);
+void pace_end(void);
+void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown);
+int pace_turns(Uint64 refresh);
+float pace_ease(void);
+
 /* render.c */
+float render_least(void);           /* how far the lines can go down: 1: not at all */
+void render_stay(void);             /* the last picture for another turn of the monitor */
 int render_start(void);             /* the graphics card; 0: there is none with Vulkan */
 int render_init(SDL_Window *window, int width, int height);      /* the size without a window */
 void render_frame(float part);      /* part: how far from the frame before to this one, 0 to 1 */

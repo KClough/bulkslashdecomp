@@ -10,6 +10,7 @@ enum { SQUARE = 512, SQUARES = 16, PARTS = 128, REGISTERS = 0x05F80000 };
 
 int stage_number = -1;
 static int extra, extra_down;       /* dots on each side; above and below */
+static float zoom = 1;              /* so many times as much of the world, across and down */
 static float slide;                 /* of the panels: 1: at the picture's sides */
 static int crossed;                 /* frames until they may go there */
 static u32 hidden_object;           /* one that the game must take for out of sight */
@@ -43,6 +44,14 @@ int play_state(void)
 int wide_extra(void) { return extra; }
 int tall_extra(void) { return extra_down; }
 float panels_out(void) { return slide; }
+float zoomed_out(void) { return zoom; }
+int more_to_see(void) { return extra || extra_down || zoom > 1; }
+
+/* Half of the picture, in the world's dots */
+static double half_across(void) { return (screen_width / 2 + extra) * (double)zoom; }
+static double half_down(void) { return (screen_height / 2 + extra_down) * (double)zoom; }
+int world_extra(void) { return SDL_max((int)ceil(half_across()) - screen_width / 2, 0); }
+int world_extra_down(void) { return SDL_max((int)ceil(half_down()) - screen_height / 2, 0); }
 
 /* The view distance and what is added to it, in whole steps of the far fade */
 static int farther_by(int times) { return stage_number < 0 ? 0 : (r16s(stage_place(VIEW_DISTANCE)) * times) & ~255; }
@@ -119,6 +128,11 @@ void wide_frame(void)
         stage = overlay->name[5] - '1';
     stage_number = stage;
     extra = extra_down = 0;
+    zoom = 1;
+    if (stage >= 0 && !(r16u(stage_place(CAMERA)) & 3))         /* not where the game shows something to the player */
+        zoom = (float)(tan(settings.fov * 3.14159265 / 360) * 1.7320508);
+    if (settings.fov == 60)
+        zoom = 1;
     if (stage >= 0) {
         const float shape = picture_shape() / (4.0f / 3);
         if (shape > 1)
@@ -173,7 +187,7 @@ s32 ball_seen(u32 place, int radius)
 {
     enum { ROOM = 40 };
     const u32 m = r32u(SGL + 28);
-    const double from = screen_width / 2 * 1.7320508, side = screen_width / 2 + extra + ROOM, up = screen_height / 2 + extra_down + ROOM;
+    const double from = screen_width / 2 * 1.7320508, side = half_across() + ROOM, up = half_down() + ROOM;
     const double near = (double)(r32u(SGL + 104) >> r8u(SGL + 172)) / 65536, far = r16u(SGL + 112);
     double at[3];
     int i;
@@ -192,7 +206,7 @@ s32 ball_seen(u32 place, int radius)
 
 int sight(int depth)
 {
-    return (int)(depth * hypot(1, (screen_width / 2 + extra) / (screen_width / 2 * 1.7320508)));
+    return (int)(depth * hypot(1, half_across() / (screen_width / 2 * 1.7320508)));
 }
 
 /* How far an object's model reaches: some are much larger than what can be hit of them */
@@ -233,7 +247,7 @@ u32 on_screen(u32 routine, int object, u32 place, u32 size)
         printf("slCheckOnScreen: %08X is not %08X\n", (unsigned)first, (unsigned)library(routine, 2, place, size));
 #endif
     now_hidden();
-    if (first >= 0 || (!extra && !extra_down))
+    if (first >= 0 || !more_to_see())
         return (u32)first;
     /* the size is that of what can be hit: there is more to see */
     wide = ball_seen(place, object ? SDL_max((int)(size >> 16), reach_of(place - 164)) + 32 : (int)(size >> 16) * 4);
@@ -253,7 +267,7 @@ enum { MAP_SITE = DRAW_SITES };
 
 static int ours;
 
-void before_map(void) { ours = stage_number >= 0 && (extra || extra_down || farther()); }
+void before_map(void) { ours = stage_number >= 0 && (more_to_see() || farther()); }
 int map_is_ours(void) { return ours; }
 
 /* The stage's draw_map looks at 9 by 9 squares, by a table of what a screen of 320 dots shows. This looks at all that

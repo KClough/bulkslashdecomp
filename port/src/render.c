@@ -36,6 +36,7 @@ static SDL_GPUSampler *sampler, *between;           /* the nearest dot, or betwe
 static int width, height;               /* of the picture as it is drawn */
 static int output_width, output_height;
 static int alone_width, alone_height;   /* without a window */
+static float least = 1;                 /* see render_least() */
 static SDL_Rect place;                  /* of the picture in the window */
 static int fresh;                       /* the game made something new since the last picture */
 static double stage_time;               /* in the game's frames */
@@ -386,6 +387,8 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     }
     for (i = 0; i <= count; i++)
         SDL_WaitThread(workers[i], NULL);
+    if (window)
+        pace_begin(gpu);
     return 1;
 }
 
@@ -428,6 +431,12 @@ static void set_size(int w, int h)
         times--;
     x = SDL_clamp(x * times, 1, 16384);
     y = SDL_clamp(y * times, 1, 16384);
+    least = y > h ? (float)h / (float)y : 1;
+    if (pace_ease() < 1 && y > h) {
+        const float by = SDL_max(pace_ease(), least);
+        x = (int)lroundf((float)x * by);
+        y = (int)lroundf((float)y * by);
+    }
     if (w != output_width || h != output_height)
         picture(&output, output_format, w, h);
     output_width = w;
@@ -451,6 +460,8 @@ static void set_size(int w, int h)
         picture(&wide_glow[i], GLOW, x / 8, y / 8);
     }
 }
+
+float render_least(void) { return least; }
 
 /* ---- the sprites and polygons ---- */
 
@@ -543,6 +554,8 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
     const float aside = (float)wide_extra() * (q->radar ? 1 + panels_out() : 1);
     const float below = (float)tall_extra() * (q->radar ? 1 - panels_out() : 1);
     const Uint32 flags = q->shine & SHINES ? 32 : q->shine ? 48 : q->flat || q->radar ? 16 : q->model ? 64 : 0;
+    const float size = q->hud || q->radar ? 1 : 1 / zoomed_out();
+    const float middle_x = (float)screen_width / 2 * (1 - size) + aside, middle_y = (float)screen_height / 2 * (1 - size) + below;
     int i, j;
 
     if (!(q->w[0] > 0) && !(q->w[1] > 0) && !(q->w[2] > 0) && !(q->w[3] > 0))
@@ -551,8 +564,8 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
     for (i = 0; i < 4; i++) {
         Vertex *v = &four[i];
         const u16 shade = q->mode & 4 ? r16u(0x05C00000u + q->gouraud * 8u + (u32)i * 2) : 0x4210;
-        v->place[0] = (q->x[i] + aside * q->w[i]) * 2 / across() - q->w[i];
-        v->place[1] = q->w[i] - (q->y[i] + below * q->w[i]) * 2 / down();
+        v->place[0] = (q->x[i] * size + middle_x * q->w[i]) * 2 / across() - q->w[i];
+        v->place[1] = q->w[i] - (q->y[i] * size + middle_y * q->w[i]) * 2 / down();
         v->place[2] = q->w[i] - q->front;
         v->place[3] = q->w[i];
         v->texture[0] = (q->control & 16 ? 1 - us[i] : us[i]) * by[i];
@@ -569,8 +582,8 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
         v->command[3] = 0;
         v->speed[0] = v->speed[1] = 0;
         if (settings.motion_blur && q->w[i] > 1e-3f && q->before_w[i] > 1e-3f && !motion_cut()) {
-            v->speed[0] = whole->x[i] / SDL_max(whole->w[i], 1e-3f) - q->before_x[i] / q->before_w[i];
-            v->speed[1] = whole->y[i] / SDL_max(whole->w[i], 1e-3f) - q->before_y[i] / q->before_w[i];
+            v->speed[0] = size * (whole->x[i] / SDL_max(whole->w[i], 1e-3f) - q->before_x[i] / q->before_w[i]);
+            v->speed[1] = size * (whole->y[i] / SDL_max(whole->w[i], 1e-3f) - q->before_y[i] / q->before_w[i]);
         }
     }
     to = new_vertices(6, q->window, (q->mode & 7) == 1);
@@ -582,6 +595,7 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
 static void add_line(const Quad *q, int a, int b)
 {
     Quad line = *q;
+    const float half = q->hud || q->radar ? 0.5f : 0.5f * zoomed_out();
     float x0, y0, x1, y1, dx, dy, length;
 
     if (q->w[a] <= q->front || q->w[b] <= q->front)
@@ -593,8 +607,8 @@ static void add_line(const Quad *q, int a, int b)
     dx = x1 - x0;
     dy = y1 - y0;
     length = sqrtf(dx * dx + dy * dy);
-    dx = length > 0 ? dx / length / 2 : 0.5f;
-    dy = length > 0 ? dy / length / 2 : 0;
+    dx = length > 0 ? dx / length * half : half;
+    dy = length > 0 ? dy / length * half : 0;
     line.x[0] = x0 - dx + dy; line.y[0] = y0 - dy - dx;
     line.x[1] = x1 + dx + dy; line.y[1] = y1 + dy - dx;
     line.x[2] = x1 + dx - dy; line.y[2] = y1 + dy + dx;
@@ -750,7 +764,7 @@ static void vdp2_size(float *w, float *h)
 
 static void draw_all(SDL_GPUCommandBuffer *commands)
 {
-    struct { float size[4]; Uint32 options[4]; float sides[4]; Turning turning[2]; } frame;
+    struct { float size[4]; Uint32 options[4]; float sides[4], world[4]; Turning turning[2]; } frame;
     SDL_GPUBuffer *buffers[3];
     const int more = effects_wanted();
     SDL_GPUColorTargetInfo to[4];
@@ -775,6 +789,9 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     frame.sides[1] = panels_out();
     frame.sides[2] = (float)tall_extra();
     frame.sides[3] = (float)settings.glow;
+    frame.world[0] = zoomed_out();
+    frame.world[1] = (float)screen_width / 2;
+    frame.world[2] = (float)screen_height / 2;
     turning_screens(frame.turning, part);
     SDL_PushGPUFragmentUniformData(commands, 0, &frame, sizeof frame);
     for (i = 0; i < 4; i++) {
@@ -1008,7 +1025,7 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.screen[1] = down();
     s.screen[2] = across() / 2;
     s.screen[3] = down() / 2;
-    s.eye[0] = seen_from();
+    s.eye[0] = seen_from() / zoomed_out();
     s.eye[1] = (float)ground_seen(s.ground, part);
     s.eye[2] = dark[settings.corners];
     s.eye[3] = light[settings.explosion_light];
@@ -1176,6 +1193,33 @@ static void count_picture(SDL_GPUCommandBuffer *commands)
     send_menu(commands, menu_fps(fps));
 }
 
+static void hand_over(SDL_GPUCommandBuffer *commands, Uint64 from, SDL_GPUFence *drawn_by_then)
+{
+    SDL_GPUFence *done = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+
+    if (!done)
+        fail("The graphics card stopped: %s", SDL_GetError());
+    pace_work(from, drawn_by_then, done);
+}
+
+void render_stay(void)
+{
+    SDL_GPUCommandBuffer *commands;
+    SDL_GPUTexture *screen = NULL;
+    const Uint64 from = SDL_GetTicksNS();
+    Uint32 w = 0, h = 0;
+
+    if (!window || !output)
+        return;
+    commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h))
+        fail("The window can't be drawn to: %s", SDL_GetError());
+    perf_add(TIME_WAIT, from);
+    if (screen)
+        to_screen(commands, screen, output, picture_in((int)w, (int)h));
+    hand_over(commands, 0, NULL);
+}
+
 static int same;
 
 /* The game works on its next frame already: only a film goes on, all else stays as it was drawn */
@@ -1186,8 +1230,8 @@ void render_frame(float to_now)
     SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
     SDL_GPUCommandBuffer *own = NULL;
     SDL_GPUTexture *screen = NULL;
-    static Uint64 sampled;
-    Uint64 from = SDL_GetTicksNS();
+    SDL_GPUFence *done = NULL;
+    Uint64 from = SDL_GetTicksNS(), given = 0;
     Uint32 w = 0, h = 0;
     SDL_Rect r;
 
@@ -1199,8 +1243,7 @@ void render_frame(float to_now)
     }
     perf_add(TIME_WAIT, from);
     from = SDL_GetTicksNS();
-    if (screen && settings.performance_log && !menu_shown() && from - sampled > 1000000000ull) {
-        sampled = from;                     /* this one is drawn by itself, and waited for */
+    if (screen) {                           /* the picture by itself: pace.c takes the time */
         own = commands;
         commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
     }
@@ -1221,23 +1264,14 @@ void render_frame(float to_now)
     finish(commands);
     perf_add(TIME_PICTURE, from);
     if (own) {
-        SDL_GPUFence *done;
-        SDL_WaitForGPUIdle(gpu);
-        from = SDL_GetTicksNS();
+        given = SDL_GetTicksNS();
         done = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-        if (done) {
-            SDL_WaitForGPUFences(gpu, true, &done, 1);
-            SDL_ReleaseGPUFence(gpu, done);
-            perf_add(TIME_CARD, from);
-        }
         commands = own;
-        perf_skip();
     }
     if (screen)
         to_screen(commands, screen, output, r);
     from = SDL_GetTicksNS();
-    if (!SDL_SubmitGPUCommandBuffer(commands))
-        fail("The graphics card stopped: %s", SDL_GetError());
+    hand_over(commands, given, done);
     perf_add(TIME_HAND, from);
     if (!menu_shown())
         perf_picture(width, height);
@@ -1289,6 +1323,7 @@ void render_end(void)
 {
     if (!gpu)
         return;
+    pace_end();
     SDL_WaitForGPUIdle(gpu);
     if (window)
         SDL_ReleaseWindowFromGPUDevice(gpu, window);

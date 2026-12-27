@@ -12,7 +12,7 @@ static struct { double sum, most; int count; } times[TIMES];
 static double here[TIMES];                  /* in this frame */
 static SDL_IOStream *file;
 static float gaps[MOST];                    /* between pictures, ms */
-static int gap_count, pictures, frames, slow_told, slow_now, shown_width, shown_height, quads_most, skip;
+static int gap_count, pictures, frames, slow_told, slow_now, shown_width, shown_height, quads_most;
 static Uint64 since, last_picture, last_frame;
 static Settings told;
 
@@ -55,7 +55,7 @@ static void machine(void)
     if (mode)
         line("monitor %d x %d, %.2f Hz", mode->w, mode->h, mode->refresh_rate);
     line("Times are milliseconds, average/most. game: the game itself, with far and motion in it; picture: preparing one;");
-    line("wait and hand over: for the monitor or the card; card: drawing one, a sample each second or so.");
+    line("wait and hand over: for the monitor or the card; card: drawing one.");
 }
 
 int perf_on(void)
@@ -101,16 +101,23 @@ void perf_picture(int width, int height)
 
     if (!file)
         return;
-    if (last_picture && !skip && gap_count < MOST)
+    if (last_picture && gap_count < MOST)
         gaps[gap_count++] = (float)((double)(now - last_picture) / 1e6);
-    skip = 0;
     pictures++;
     last_picture = now;
     shown_width = width;
     shown_height = height;
 }
 
-void perf_skip(void) { skip = 1; }          /* the next one is late because of a sample */
+void perf_card(float ms)
+{
+    if (!file)
+        return;
+    times[TIME_CARD].sum += ms;
+    times[TIME_CARD].count++;
+    times[TIME_CARD].most = SDL_max(times[TIME_CARD].most, ms);
+    here[TIME_CARD] = ms;
+}
 
 static int SDLCALL larger(const void *a, const void *b)
 {
@@ -149,7 +156,7 @@ void perf_frame(int blanks)
     }
     frames++;
     quads_most = SDL_max(quads_most, quad_count);
-    if (stage_number >= 0 && took - here[TIME_CARD] > due * 1.4 && slow_now < 8 && slow_told < 400) {
+    if (stage_number >= 0 && took > due * 1.4 && slow_now < 8 && slow_told < 400) {
         slow_told++;
         slow_now++;
         for (i = 0; i < TIMES; i++)

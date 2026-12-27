@@ -13,6 +13,7 @@ layout(set = 3, binding = 0) uniform Frame {
     vec4 size;                              /* of the picture in VDP2's dots */
     uvec4 options;                          /* y: smooth textures, z: calm ground, w: the stage from 1 on */
     vec4 sides;                             /* dots more at each side, how far the panels are there, 0 to 1; dots more above and below; glow */
+    vec4 world;                             /* the field of view: a dot of the world for so many of the picture; its middle */
     vec4 turning[14];                       /* two rotation parameter tables, 28 numbers each (motion.c) */
 };
 
@@ -399,7 +400,7 @@ float water_at(Dot d)
     return 0.0;
 }
 
-void turning_screen(vec2 screen)
+void turning_screen(vec2 screen, vec2 seen)
 {
     uint on = reg(0x20u);
     if ((on & 16u) == 0u || hidden(reg(0xD4u) & 255u, screen))
@@ -407,7 +408,7 @@ void turning_screen(vec2 screen)
     uint priority = reg(0xFCu) & 7u, which = reg(0xB0u) & 3u, character = reg(0x2Au) >> 8;
     uint number = which == 1u ? 1u : 0u;
     bool gone;
-    vec2 p = mosaic(4u, screen), q;
+    vec2 p = mosaic(4u, seen), q;
     if (which == 3u && in_window(0u, screen) == ((reg(0xD6u) & 1u) == 0u))
         number = (reg(0xD6u) & 2u) != 0u ? 1u : 0u;
     q = turned(number, p, gone);
@@ -421,7 +422,7 @@ void turning_screen(vec2 screen)
     Dot d;
     vec2 aside = vec2(0), below = vec2(0);  /* how far it goes on the turning screen for one dot here */
     if (options.z != 0u || options.y == 2u) {
-        vec2 one = size.xy / vec2(textureSize(sprite_color, 0));
+        vec2 one = size.xy / vec2(textureSize(sprite_color, 0)) * world.x;
         bool off_a, off_b;
         aside = turned(number, p + vec2(one.x, 0), off_a) - q;
         below = turned(number, p + vec2(0, one.y), off_b) - q;
@@ -542,6 +543,7 @@ bool panel_place(uint n, inout vec2 p)
 void main()
 {
     vec2 screen = at * size.xy - sides.xz;
+    vec2 seen = world.x == 1.0 ? screen : world.yz + (screen - world.yz) * world.x;
     uint calc = reg(0xECu);
     if ((reg(0u) & 0x8000u) == 0u) {
         color_out = vec4(0, 0, 0, 1);
@@ -553,7 +555,7 @@ void main()
     Layer back;
     uint t = ((reg(0xACu) & 7u) << 16 | reg(0xAEu)) << 1;
     if ((reg(0xACu) & 0x8000u) != 0u)
-        t += uint(clamp(screen.y, 0.0, size.y - 2.0 * sides.z - 1.0)) * 2u;
+        t += uint(clamp(seen.y, 0.0, size.y - 2.0 * sides.z - 1.0)) * 2u;
     back.color = rgb555(vdp2_16(t));
     back.priority = 0u;
     back.ratio = 0.0;
@@ -567,7 +569,7 @@ void main()
 
     bool shade = false;
     uint shade_from = 0u;
-    turning_screen(screen);
+    turning_screen(screen, seen);
     for (uint n = 0u; n < 4u; n++) {
         vec2 panels = screen;
         if (panel_place(n, panels))

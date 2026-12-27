@@ -127,6 +127,11 @@ night mode); "Original preset", or `--original`, turns them off again.
   or a figure would be torn the film's own pictures stay, for a few pictures on. The drawings were 12 or 8 a second and are
   shown for one or two of the film's pictures, so `plan()` in `src/movie.c` spaces them evenly. `tests/between.c` leaves out
   pictures of a film and compares.
+- **Field of view**: 50 to 100 degrees across a 4:3 picture, 60 on the Saturn. Only the picture changes: what belongs to the world
+  is drawn smaller around the middle (`zoomed_out()` in `src/wide.c`), the panels, texts and portraits stay as they are (`hud`).
+- **An even pace** (`src/pace.c`): a thread takes the time the card needs for each picture. When that is longer than one turn of
+  the monitor, "Auto resolution" (on at first) draws fewer lines, never fewer than the window has. If that isn't enough each
+  picture stays for two turns or more, always as many.
 - **A slow card**: it shows fewer pictures, each with things where they are at that time (`show_moving()`), and leaves out frames
   (`leave_out()`), so the game keeps its speed. Resolution and smooth edges don't multiply beyond what the monitor needs.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
