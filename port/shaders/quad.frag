@@ -87,6 +87,24 @@ vec4 dot_color(ivec2 p)
     return fetch(p, d) && plain(d, c) ? vec4(c, 1) : vec4(0);
 }
 
+vec3 film_dot(ivec2 p)
+{
+    p = clamp(p, ivec2(0), ivec2(width - 1, height - 1));
+    uint c = rest[4096 + p.y * width + p.x];
+    return vec3(float(c & 255u), float(c >> 8 & 255u), float(c >> 16 & 255u)) / 255.0;
+}
+
+/* How much each of four dots in a row counts (a cubic one after Mitchell and Netravali, B = 2/3, C = 1/6) */
+vec4 soft(float f)
+{
+    vec4 d = vec4(1.0 + f, f, 1.0 - f, 2.0 - f), d2 = d * d, d3 = d2 * d;
+    vec4 near, w;
+    const float B = 2.0 / 3.0, C = 1.0 / 6.0;
+    near = ((12.0 - 9.0 * B - 6.0 * C) * d3 + (-18.0 + 12.0 * B + 6.0 * C) * d2 + (6.0 - 2.0 * B)) / 6.0;
+    w = ((-B - 6.0 * C) * d3 + (6.0 * B + 30.0 * C) * d2 + (-12.0 * B - 48.0 * C) * d + (8.0 * B + 24.0 * C)) / 6.0;
+    return vec4(w.x, near.y, near.z, w.w);
+}
+
 void main()
 {
     uint kind = command.z & 15u, drawing;
@@ -112,7 +130,21 @@ void main()
         vec2 p = uvq.xy / uvq.z * vec2(width, height);
         vec2 across = fwidth(p);
         float wide = max(across.x, across.y);
-        if (options.y == 2u && drawing != 1u && wide < 1.0) {   /* its edges drawn anew */
+        if (rest[4095] == uint(width << 16 | height) && format == 5u && drawing == 0u) {
+            /* a film's picture, which has all of its colors; between sixteen dots, softer than between four */
+            dot = 0x8000u;
+            blended = true;
+            if (rest[4094] == 0u)
+                blend = film_dot(ivec2(floor(p)));
+            else {
+                vec2 q = p - 0.5, f = fract(q);
+                ivec2 first = ivec2(floor(q));
+                vec4 wx = soft(f.x), wy = soft(f.y);
+                for (int i = 0; i < 16; i++)
+                    blend += film_dot(first + ivec2(i & 3, i >> 2) - 1) * wx[i & 3] * wy[i >> 2];
+                blend = clamp(blend, 0.0, 1.0);
+            }
+        } else if (options.y == 2u && drawing != 1u && wide < 1.0) {   /* its edges drawn anew */
             ivec2 other, own = clamp(ivec2(floor(p)), ivec2(0), most);
             float part = drawn(clamp(p, vec2(0.001), vec2(width, height) - 0.001), wide, other);
             other = clamp(other, ivec2(0), most);

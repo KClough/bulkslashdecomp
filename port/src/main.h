@@ -34,6 +34,7 @@ typedef struct {
     int right_stick;                /* nothing, L and R, or the right one of Sega's Twin-Stick */
     int control_style;              /* 0: the game's own layouts, 1: as in newer games, see input.c */
     int smooth_films;
+    int film_motion;                /* between.c */
     int swap_sticks;                /* 0 to 2: never, as the plane, always: each does what the other did */
     int invert_left, invert_right;  /* the same: up is down */
     int mouse, mouse_speed, invert_mouse;           /* it steers; 1 to 10 */
@@ -82,6 +83,7 @@ void perf_pause(void);
 int render_start(void);             /* the graphics card; 0: there is none with Vulkan */
 int render_init(SDL_Window *window, int width, int height);      /* the size without a window */
 void render_frame(float part);      /* part: how far from the frame before to this one, 0 to 1 */
+void render_again(int on);
 void render_new(void);              /* the game made its next frame */
 int render_save(const char *path);
 void render_end(void);

@@ -215,6 +215,8 @@ static Uint64 refresh_time(void)
 
 /* A picture for as long as the monitor shows it. Where nothing waits for the monitor, or it isn't as fast as it says, a
  * steady clock does */
+static int blanks_now;                      /* how many the frame lasts */
+
 static void show_at(float part)
 {
     static Uint64 tick;
@@ -225,6 +227,7 @@ static void show_at(float part)
     if (say_pictures)
         printf("picture of frame %d at %.3f, %.2f ms\n", shown, part, (double)SDL_GetTicksNS() / 1e6);
 #endif
+    movie_at(part * (float)blanks_now);
     render_frame(part);
     now = SDL_GetTicksNS();
     tick += refresh;
@@ -248,6 +251,7 @@ static void show_moving(int blanks)
     Uint64 now = SDL_GetTicksNS();
     int i, count = even;
 
+    blanks_now = blanks;
     if (even && SDL_abs((int)(length - (Uint64)even * refresh)) < (int)(length / 200)) {
         /* The monitor sets the pace then: always as many, unless the time is off by most of a picture */
         const Sint64 late = (Sint64)(now + (Uint64)even * refresh - end);
@@ -407,6 +411,8 @@ void frame_shown(int blanks)
         restart_game();
     }
 #endif
+    movie_begin();
+    movie_at(0);
     if (shown == last) {
         if (menu_at_end)
             menu_open();
@@ -420,7 +426,7 @@ void frame_shown(int blanks)
     if (hurry) {
         if (window)
             render_frame(1);
-    } else if (settings.smooth_motion && !motion_cut())
+    } else if ((settings.smooth_motion && !motion_cut()) || movie_moves())
         show_moving(blanks);
     else {
         render_frame(1);
@@ -436,9 +442,18 @@ void wait_blank(void)
     const Uint64 from = SDL_GetTicksNS();
 
     events();
-    sound_frame(1);
-    if (!hurry)
-        wait_until(due(1));
+    if (!hurry && movie_moves()) {          /* a film goes on between the game's own frames */
+        movie_begin();
+        sound_begin(1);
+        render_again(1);
+        show_moving(1);
+        render_again(0);
+        sound_wait();
+    } else {
+        sound_frame(1);
+        if (!hurry)
+            wait_until(due(1));
+    }
     game_from += SDL_GetTicksNS() - from;
 }
 
@@ -806,6 +821,7 @@ int main(int count, char **args)
         call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
     }
     sound_end();
+    movie_forget();
     sound_close();
     render_end();
     input_close();

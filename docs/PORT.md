@@ -120,7 +120,12 @@ night mode); "Original preset", or `--original`, turns them off again.
   the look of cars, crates and barrels, so these can turn or change color when it makes them.
   The picture stays until the game has made its own (a frame later), and if the two stand or lie a little differently, the
   difference goes away little by little (`ease()` in `src/motion.c`), in the picture only.
-- **Smooth films**: each dot shown is mixed of the film's four nearest ones (bilinear filtering); the rest of the game stays as it is.
+- **Smooth films**: a film's picture with all of its colors (the Saturn's have 32 steps), each dot shown mixed of the sixteen
+  nearest ones. A second decoder goes ahead of the game's for it (`ahead` in `src/movie.c`); the game's memory stays the same.
+- **Film motion** (`src/between.c`): the films have 15 pictures a second, and in many places every second one is only the one
+  before again. This draws what is between them, by looking for what moved where, on a thread of its own. Where a scene changes
+  or a figure would be torn the film's own pictures stay, about one time in four. `tests/between.c` leaves out pictures of a
+  film and compares.
 - **Smooth edges** (2x2 to 4x4 dots for each one shown), **smooth textures**: soft, or drawn anew
   (`drawn.glsl`: slanted edges of pixel art become lines, by the rule of Hyllian's xBR), **smooth transparency** (instead of every
   second dot).

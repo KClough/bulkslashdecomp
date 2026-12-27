@@ -9,7 +9,8 @@
 #include "game.h"
 #include "shaders.h"
 
-enum { VRAM = 0x80000, REST = 2048 + 0x120 / 2, REGISTERS = 0x05F80000, COLORS = 0x05F00000, MOST_FRAMES = 2 };
+enum { VRAM = 0x80000, REST = 2048 + 0x120 / 2, REGISTERS = 0x05F80000, COLORS = 0x05F00000, MOST_FRAMES = 2,
+       FILM = 4096, FILM_ROOM = FILM + 288 * 208 };     /* after the rest: a film's picture; in the two before it its size, and how */
 
 typedef struct {
     float place[4], texture[3], shade[3], seen[3], speed[2];
@@ -28,7 +29,7 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
      *fit_pipeline, *menu_pipeline, *copy_pipeline,
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
 static SDL_GPUBuffer *vdp1_buffer, *vdp2_buffer, *rest_buffer, *vertex_buffer;
-static SDL_GPUTransferBuffer *upload;
+static SDL_GPUTransferBuffer *upload, *rest_upload;
 static SDL_GPUTexture *targets[4], *drawn, *scene, *world, *effects, *blurred, *corners, *near_glow[2], *wide_glow[2];
 static SDL_GPUTexture *output, *menu_texture;       /* output: as large as in the window */
 static SDL_GPUSampler *sampler, *between;           /* the nearest dot, or between four */
@@ -357,11 +358,13 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     between = check(SDL_CreateGPUSampler(gpu, &nearest), "The graphics card can't draw this");
     vdp1_buffer = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     vdp2_buffer = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    rest_buffer = buffer(REST * 4, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    rest_buffer = buffer(FILM_ROOM * 4, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     SDL_zero(t);
     t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    t.size = VRAM * 2 + REST * 4;
+    t.size = VRAM * 2;
     upload = check(SDL_CreateGPUTransferBuffer(gpu, &t), "Not enough video memory");
+    t.size = FILM_ROOM * 4;
+    rest_upload = check(SDL_CreateGPUTransferBuffer(gpu, &t), "Not enough video memory");
     menu_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), output_format, 1, 1);
     if (window)
         copy_pipeline = screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1);
@@ -664,13 +667,28 @@ static void send_all(SDL_GPUCommandBuffer *commands)
     SDL_GPUTransferBuffer *more = NULL;
     SDL_GPUCopyPass *pass;
     const Uint32 size = (Uint32)vertex_count * sizeof(Vertex);
+    static Uint32 rest[REST];
+    const u32 *film;
+    Uint32 rest_sent = 0;
+    int w = 0, h = 0, changed = 0;
 
     if (fresh) {
         Uint8 *p = check(SDL_MapGPUTransferBuffer(gpu, upload, true), "Video memory can't be written");
         memcpy(p, at(0x05C00000u), VRAM);
         memcpy(p + VRAM, at(0x05E00000u), VRAM);
-        fill_rest((Uint32 *)(void *)(p + VRAM * 2));
+        fill_rest(rest);
         SDL_UnmapGPUTransferBuffer(gpu, upload);
+    }
+    film = movie_picture(&w, &h, &changed);
+    if (fresh || changed) {
+        Uint32 *p = check(SDL_MapGPUTransferBuffer(gpu, rest_upload, true), "Video memory can't be written");
+        memcpy(p, rest, sizeof rest);
+        p[FILM - 1] = film ? (Uint32)(w << 16 | h) : 0;
+        p[FILM - 2] = (Uint32)settings.smooth_films;
+        if (film)
+            memcpy(p + FILM, film, (size_t)(w * h) * 4);
+        SDL_UnmapGPUTransferBuffer(gpu, rest_upload);
+        rest_sent = film ? FILM_ROOM : FILM;
     }
     if (vertex_count) {
         SDL_GPUTransferBufferCreateInfo t;
@@ -690,8 +708,9 @@ static void send_all(SDL_GPUCommandBuffer *commands)
     if (fresh) {
         send(pass, upload, 0, vdp1_buffer, VRAM);
         send(pass, upload, VRAM, vdp2_buffer, VRAM);
-        send(pass, upload, VRAM * 2, rest_buffer, REST * 4);
     }
+    if (rest_sent)
+        send(pass, rest_upload, 0, rest_buffer, rest_sent * 4);
     if (more)
         send(pass, more, 0, vertex_buffer, size);
     SDL_EndGPUCopyPass(pass);
@@ -745,7 +764,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     frame.size[2] = (float)width / across();
     frame.size[3] = (float)height / down();
     frame.options[0] = (Uint32)settings.smooth_mesh;
-    frame.options[1] = settings.smooth_films && overlay && !SDL_strcmp(overlay->name, "movie") ? 1 : (Uint32)settings.smooth_textures;
+    frame.options[1] = (Uint32)settings.smooth_textures;
     frame.options[2] = (Uint32)settings.calm_ground;
     frame.options[3] = mirrors() ? (Uint32)(stage_number + 1) : 0;
     frame.sides[0] = (float)wide_extra();
@@ -1153,6 +1172,11 @@ static void count_picture(SDL_GPUCommandBuffer *commands)
     send_menu(commands, menu_fps(fps));
 }
 
+static int same;
+
+/* The game works on its next frame already: only a film goes on, all else stays as it was drawn */
+void render_again(int on) { same = on; }
+
 void render_frame(float to_now)
 {
     SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
@@ -1179,8 +1203,10 @@ void render_frame(float to_now)
     r = window ? picture_in((int)w, (int)h) : picture_in(alone_width, alone_height);
     set_size(r.w, r.h);
     place = r;
-    part = motion_cut() ? 1 : to_now;
-    make_vertices();
+    if (!same) {
+        part = motion_cut() ? 1 : to_now;
+        make_vertices();
+    }
     send_all(commands);
     fresh = 0;
     if (menu_shown())

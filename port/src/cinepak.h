@@ -6,10 +6,12 @@
 enum { CINEPAK_STRIPS = 8 };
 typedef struct {
     u16 color[4];                           /* for the four dots of a square, as the Saturn has them */
+    u32 full[4];                            /* 0x00BBGGRR: all of the color */
 } CinepakEntry;
 typedef struct {
     int width, height;
     u16 *dots;                              /* the picture, which the next one changes parts of */
+    u32 *full;                              /* the same with all of the colors */
     CinepakEntry books[CINEPAK_STRIPS][2][256]; /* for each strip: of 4 by 4 dots with one entry, and with four */
 } Cinepak;
 

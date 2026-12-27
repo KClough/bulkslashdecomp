@@ -13,16 +13,19 @@ int cinepak_open(Cinepak *c, int width, int height)
     c->width = width;
     c->height = height;
     c->dots = calloc((size_t)(width * height), sizeof *c->dots);
-    return c->dots != 0;
+    c->full = calloc((size_t)(width * height), sizeof *c->full);
+    return c->dots && c->full;
 }
 
 void cinepak_close(Cinepak *c)
 {
     free(c->dots);
+    free(c->full);
     c->dots = 0;
+    c->full = 0;
 }
 
-static u32 five(int v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v) >> 3; }
+static u32 eight(int v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
 /* A book, or the changes to it: 4 brightnesses, and 2 for the color if there are 6 bytes */
 static void read_book(CinepakEntry *book, u32 kind, const u8 *p, const u8 *end)
@@ -48,7 +51,9 @@ static void read_book(CinepakEntry *book, u32 kind, const u8 *p, const u8 *end)
             return;
         for (k = 0; k < 4; k++) {
             const int y = p[k], u = size == 6 ? (s8)p[4] : 0, v = size == 6 ? (s8)p[5] : 0;
-            book[i].color[k] = (u16)(0x8000 | five(y + 2 * u) << 10 | five(y - u / 2 - v) << 5 | five(y + 2 * v));
+            const u32 r = eight(y + 2 * v), g = eight(y - u / 2 - v), b = eight(y + 2 * u);
+            book[i].color[k] = (u16)(0x8000 | b >> 3 << 10 | g >> 3 << 5 | r >> 3);
+            book[i].full[k] = b << 16 | g << 8 | r;
         }
         p += size;
     }
@@ -84,14 +89,21 @@ static void read_squares(Cinepak *c, CinepakEntry books[2][256], u32 kind, const
                 return;
             for (i = 0; i < 4; i++) {
                 u16 *q = to + (i >> 1) * 2 * c->width + (i & 1) * 2;
+                u32 *f = c->full + (q - c->dots);
                 if (four) {
                     const CinepakEntry *e = &books[1][p[i]];
                     q[0] = e->color[0];
                     q[1] = e->color[1];
                     q[c->width] = e->color[2];
                     q[c->width + 1] = e->color[3];
-                } else
+                    f[0] = e->full[0];
+                    f[1] = e->full[1];
+                    f[c->width] = e->full[2];
+                    f[c->width + 1] = e->full[3];
+                } else {
                     q[0] = q[1] = q[c->width] = q[c->width + 1] = books[0][p[0]].color[i];
+                    f[0] = f[1] = f[c->width] = f[c->width + 1] = books[0][p[0]].full[i];
+                }
             }
             p += four ? 4 : 1;
         }
