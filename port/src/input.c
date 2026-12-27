@@ -8,7 +8,7 @@ enum { UP = 0x1000, DOWN = 0x2000, LEFT = 0x4000, RIGHT = 0x8000, START = 0x0800
        X = 0x0040, Y = 0x0020, Z = 0x0010, L = 0x0008, R = 0x0080 };
 /* codes: a key's scancode; from MOUSE on the mouse's buttons, then its wheel; the pad's buttons; its axes, two for each */
 enum { MOUSE = 1000, WHEEL = 1100, PAD = 2000, AXIS = 2100, CODES = 2200 };
-enum { STICK = 16000, TRIGGER = 12000, WHEEL_TIME = 80 };
+enum { STICK = 16000, TRIGGER = 12000, WHEEL_TIME = 80, TAP_TIME = 100 };
 
 static const u16 bits[BUTTONS] = { UP, DOWN, LEFT, RIGHT, A, B, C, X, Y, Z, L, R, START };
 const char *const button_names[BUTTONS] = { "Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
@@ -35,7 +35,8 @@ static const int first_bound[BUTTONS][SLOTS] = {
 int bound[BUTTONS][SLOTS];
 static SDL_Gamepad *gamepad;
 static int state;                       /* what play_state() says */
-static bool tapped[CODES];              /* pressed since the game asked last, though it may be let go again */
+static Uint64 tapped_until[CODES];      /* pressed since the game asked last, though it may be let go again. Not for long: while
+                                         * a stage loads the game doesn't ask, and would find an old press after it */
 static Uint64 wheel_until[4];           /* the wheel can't be held: a turn is a short press */
 
 void input_defaults(void) { memcpy(bound, first_bound, sizeof bound); }
@@ -111,11 +112,11 @@ void input_event(const SDL_Event *e)
     } else if (e->type == SDL_EVENT_MOUSE_WHEEL && wheel_of(e) >= 0)
         wheel_until[wheel_of(e)] = SDL_GetTicks() + WHEEL_TIME;
     else if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
-        tapped[e->key.scancode] = true;
+        tapped_until[e->key.scancode] = SDL_GetTicks() + TAP_TIME;
     else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button <= 32)
-        tapped[MOUSE + e->button.button] = true;
+        tapped_until[MOUSE + e->button.button] = SDL_GetTicks() + TAP_TIME;
     else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && gamepad && e->gbutton.which == SDL_GetGamepadID(gamepad))
-        tapped[PAD + e->gbutton.button] = true;
+        tapped_until[PAD + e->gbutton.button] = SDL_GetTicks() + TAP_TIME;
 }
 
 /* The sticks as the player wants them. An axis is what it is for: LEFTX and LEFTY steer, whichever stick that is */
@@ -135,7 +136,7 @@ static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFla
 {
     if (code <= 0 || code >= CODES)
         return 0;
-    if (tapped[code])
+    if (SDL_GetTicks() < tapped_until[code])
         return 1;
     if (code < MOUSE)
         return code < key_count && keys[code];
@@ -184,7 +185,7 @@ u16 input_buttons(int playing)
         for (k = 0; k < SLOTS; k++)
             if (pressed(bound[i][k], keys, count, mouse))
                 *(bound[i][k] < PAD ? &by_key : &all) |= bits[i];
-    SDL_zeroa(tapped);
+    SDL_zeroa(tapped_until);
     if (gamepad) {
         const int x = axis_of(SDL_GAMEPAD_AXIS_LEFTX), y = axis_of(SDL_GAMEPAD_AXIS_LEFTY);
         const int right_x = axis_of(SDL_GAMEPAD_AXIS_RIGHTX), right_y = axis_of(SDL_GAMEPAD_AXIS_RIGHTY);
