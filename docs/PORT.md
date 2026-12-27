@@ -81,6 +81,8 @@ The window can have any size and shape, and comes back as it was left. `--size 1
 
 - `src/sound.c` gives the game's commands to Sega's sound driver, which runs from the player's disc on a 68000
   (`src/m68k.c`) with the sound chip in `src/scsp.c`. The voices (`PCM_`) are played by `sound.c` itself.
+  A frame's sound is made on a thread of its own while the frame's pictures are shown (`sound_begin()` in `src/main.c`); the
+  game waits for it, so the result is the same as in turn.
   `tests/m68k.py` compares the 68000 with Musashi. `--wav FILE` records what is played.
 - `src/movie.c` plays the films with the decoder in `src/cinepak.c`. `tests/film.py` compares it with ffmpeg's.
 

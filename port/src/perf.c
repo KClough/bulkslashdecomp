@@ -167,9 +167,10 @@ void perf_frame(int blanks)
                      times[i].count ? times[i].sum / times[i].count : 0, times[i].most);
     line("%8.1f s  stage %d, %.1f frames and %.1f pictures a second, %d x %d, %d polygons", (double)now / 1e9, stage_number + 1,
          frames / seconds, pictures / seconds, shown_width, shown_height, quads_most);
+    line("          %s", text);
     if (gap_count)
-        line("            between pictures: half %.2f, 99%% %.2f, longest %.2f;%s", gaps[gap_count / 2], gaps[gap_count * 99 / 100],
-             gaps[gap_count - 1], text);
+        line("            between pictures: half %.2f, 99%% %.2f, longest %.2f", gaps[gap_count / 2], gaps[gap_count * 99 / 100],
+             gaps[gap_count - 1]);
     SDL_FlushIO(file);
     again();
     last_picture = last_frame = now;

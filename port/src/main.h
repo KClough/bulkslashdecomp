@@ -58,6 +58,7 @@ void settings_set(const char *text);  /* lines of NAME VALUE */
 int menu_event(const SDL_Event *e); /* 1: it was for the menu */
 int menu_shown(void);
 int menu_restarts(void);            /* 1, once: the player wants the game to start again */
+int menu_quits(void);               /* the same: to leave it */
 void menu_open(void);
 void menu_place(float x, float y, float size);      /* where its picture is in the window, and how large a dot of it */
 SDL_Surface *menu_picture(void);    /* 320 by 240 */

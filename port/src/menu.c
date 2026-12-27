@@ -95,10 +95,10 @@ static const Line lines[] = {
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
 enum { LINES = SDL_arraysize(lines), LINKS = MAIN };
-enum { SATURN = LINKS, MODERN, RESTART, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
+enum { SATURN = LINKS, MODERN, RESTART, QUIT, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
 /* The first list leads to a page for each subject, which ends with the way back */
 static int shown, page = MAIN, line;
-static int sure, restarts;          /* sure: Restart was pressed once */
+static int sure, restarts, quits;   /* sure: Restart or Quit was pressed once: that line */
 static int slot, asking;            /* on the page of the buttons: which of a button's places; what is pressed next goes there */
 static SDL_Surface *picture;
 static SDL_Renderer *pen;
@@ -309,6 +309,8 @@ void settings_write_window(void)
 
 int menu_shown(void) { return shown; }
 
+int menu_quits(void) { return quits; }
+
 int menu_restarts(void)
 {
     const int yes = restarts;
@@ -388,12 +390,13 @@ static void press(void)
     if (page == MAIN && line < LINKS) {
         page = line;
         line = slot = 0;
-    } else if (page == MAIN && line == RESTART) {
-        if (sure) {
-            restarts = 1;
+    } else if (page == MAIN && (line == RESTART || line == QUIT)) {
+        if (sure == line) {
+            restarts = line == RESTART;
+            quits = line == QUIT;
             close();
         }
-        sure = !sure;
+        sure = sure == line ? 0 : line;
     } else if (page == MAIN && line != LEAVE)
         preset(line == SATURN ? &as_on_the_saturn : &modern);
     else if (line == rows() - 1)
@@ -418,7 +421,7 @@ void menu_place(float x, float y, float size)
 }
 
 enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
-static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN ? 13 : 14; }
+static float step_of(void) { return page == ON_PAD ? 10 : page == MAIN ? 12 : 14; }
 static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
 static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
 static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }
@@ -531,7 +534,7 @@ int menu_event(const SDL_Event *e)
         press();
     else if (clear && page == ON_PAD && line < BUTTONS)
         input_bind(line, slot, 0);
-    if (page != MAIN || line != RESTART)
+    if (page != MAIN || line != sure)
         sure = 0;
     return 1;
 }
@@ -627,7 +630,8 @@ static void draw_row(int row)
 
     if (page == MAIN) {
         write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Original preset" : row == MODERN ?
-              "Modern preset" : row == RESTART ? (sure ? "Restart: press again" : "Restart the game") : "Back to the game");
+              "Modern preset" : row == RESTART ? (sure == row ? "Restart: press again" : "Restart the game") :
+              row == QUIT ? (sure == row ? "Quit: press again" : "Quit") : "Back to the game");
         if (row < LINKS)
             write(RIGHT - 24, y, here, ">");
     } else if (row == rows() - 1)
@@ -685,8 +689,8 @@ SDL_Surface *menu_picture(void)
         help = slot == PAD_SLOT ? "A button of the pad, or Escape" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
         help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
-            "Widescreen, smooth motion, effects, better sound" : line == RESTART ?
-            (sure ? "Move away or press Esc to cancel" : "From the title. This run is lost, your saves stay") : "";
+            "Widescreen, smooth motion, effects, better sound" : sure ? "Move away or press Esc to cancel" :
+            line == RESTART ? "From the title. This run is lost, your saves stay" : line == QUIT ? "This run is lost, your saves stay" : "";
     else if (line == rows() - 1)
         help = "";
     else if (page == ON_PAD)

@@ -336,6 +336,8 @@ static s32 voice(int n)
     static const float slow_hz[32] = { .17f, .19f, .23f, .27f, .34f, .39f, .45f, .55f, .68f, .78f, .92f, 1.1f, 1.39f,
         1.6f, 1.87f, 2.27f, 2.87f, 3.31f, 3.92f, 4.79f, 6.15f, 7.18f, 8.6f, 10.8f, 14.4f, 17.2f, 21.5f, 28.7f, 43.1f,
         57.4f, 86.1f, 172.3f };
+    static const float octaves[16] = { 1.0f / 256, 1.0f / 128, 1.0f / 64, 1.0f / 32, 1.0f / 16, 1.0f / 8, 1.0f / 4, 1.0f / 2, 1, 2, 4, 8,
+        16, 32, 64, 128 };
     static const float cents[8] = { 0, 7, 13.5f, 27, 55, 112, 230, 494 }, loudness[8] = { 0, .4f, .8f, 1.5f, 3, 6, 12, 24 };
     Voice *v = &chip->voices[n];
     const u32 source = VOICE(n, 0) >> 7 & 3, pitch = VOICE(n, 0x10), slow = VOICE(n, 0x12);
@@ -346,7 +348,7 @@ static s32 voice(int n)
 
     if (slow >> 5 & 7)
         by *= exp2f(slow_wave(v, slow >> 8 & 3) * cents[slow >> 5 & 7] / 1200);
-    by = ldexpf(by, octave);
+    by *= octaves[octave + 8];
 
     if (source == 0) {
         u32 at = v->place;
@@ -381,7 +383,12 @@ static s32 voice(int n)
     return s;
 }
 
-static float send(u32 level) { return level ? ldexpf(1, (int)level - 7) : 0; }
+static float send(u32 level)
+{
+    static const float sent[8] = { 0, 1.0f / 64, 1.0f / 32, 1.0f / 16, 1.0f / 8, 1.0f / 4, 1.0f / 2, 1 };
+
+    return sent[level & 7];
+}
 
 /* to both sides: pan is 0 to 15 (each 3 dB less) for the left one, from 16 on for the right one */
 static void put_out(float *left, float *right, s32 s, u32 how)

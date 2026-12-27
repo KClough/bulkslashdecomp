@@ -18,7 +18,7 @@ enum { FLAGS = 0, NUMBER = 10, SHAPE = 13, RADIUS = 14, HIGH = 16, POSITION = 20
 /* in the list: 257 numbers, then for each its kind, strength, x, y, z, argument, number (and in this the room) */
 enum { COUNT = 512, PLACES = 514, PLACE = 14, MOST = 512, PARTS = 8 };
 enum { NEW = 0, MADE, NOTHING };
-enum { AT_ONCE = 4, AGAIN = 2, WATCHED = 40, SOON = 3 };   /* so many are made in a frame, and made again; frames: that one must
+enum { AT_ONCE = 4, AGAIN = 1, WATCHED = 40, SOON = 3 };   /* so many are made in a frame, and made again; frames: that one must
                                                             * stand still, and until the game has made its own */
 
 /* The kinds that stand where they are put. 100 more: some do, some drive off; 200 more: they face the player */
@@ -111,6 +111,8 @@ static int moved(const Look *a, const Look *b)
     return 0;
 }
 
+static int is_kept;                             /* in this frame: nothing changed since */
+
 /* Asks the game how the thing at a place of the list looks when it is made */
 static void make_look(Look *l, u32 place, int watch)
 {
@@ -122,8 +124,11 @@ static void make_look(Look *l, u32 place, int watch)
     u32 v;
     int n, i;
 
-    memcpy(kept, at(RAM), RAM_SIZE);
-    memcpy(kept_low, at(LOW_RAM), RAM_SIZE);
+    if (!is_kept) {
+        memcpy(kept, at(RAM), RAM_SIZE);
+        memcpy(kept_low, at(LOW_RAM), RAM_SIZE);
+    }
+    is_kept = 1;
     memcpy(kept_chip, at(CHIP), CHIP_SIZE);
     memcpy(kept_stack, at(stack - STACK_SIZE), STACK_SIZE);
     v = guest_sp -= 16;
@@ -208,6 +213,7 @@ static void draw_all_far(void)
     x = r32s(stage_place(PLAYER) + 8) >> 16;
     z = r32s(stage_place(PLAYER) + 16) >> 16;
     slPushMatrix();
+    is_kept = 0;
     for (i = 0; i < count; i++) {
         const u32 p = list + PLACES + (u32)i * PLACE;
         const int number = r16u(p + 12), at_x = r16s(p + 4) + 0x1000, at_z = r16s(p + 8) + 0x1000, how = stands(r16u(p) & 255);
@@ -234,8 +240,10 @@ static void draw_all_far(void)
             next = i + 1;
             make_look(&looks[i], p, 0);
         }
-        if (looks[i].state == MADE)
+        if (looks[i].state == MADE) {
             draw_look(&looks[i], i, distance);
+            is_kept = 0;                        /* SGL's matrices and lists */
+        }
     }
     turn = again ? 0 : next;
     slPopMatrix();

@@ -290,16 +290,82 @@ static void menu(void)
     was_menu = 1;
     perf_on();
     perf_pause();
+    if (menu_quits()) {
+        if (window)
+            settings_write_window();
+        quit_game();
+    }
     if (menu_restarts())
         restart_game();
+}
+
+/* The sound of a frame is made on another thread while the pictures of it are shown: the game stands still then, so nothing
+ * that either looks at changes. With --fast and in tests it is made in turn */
+static SDL_Thread *sound_thread;
+static SDL_Semaphore *sound_asked, *sound_made;
+static int sound_blanks, sound_going;       /* sound_blanks: 0 ends it */
+static Uint64 sound_took;
+
+static int SDLCALL make_sound(void *data)
+{
+    (void)data;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    for (;;) {
+        Uint64 from;
+        SDL_WaitSemaphore(sound_asked);
+        if (!sound_blanks)
+            return 0;
+        from = SDL_GetTicksNS();
+        sound_frame(sound_blanks);
+        sound_took = SDL_GetTicksNS() - from;
+        SDL_SignalSemaphore(sound_made);
+    }
+}
+
+static void sound_begin(int blanks)
+{
+    if (!sound_thread && !hurry && SDL_GetNumLogicalCPUCores() > 1) {
+        sound_asked = SDL_CreateSemaphore(0);
+        sound_made = SDL_CreateSemaphore(0);
+        sound_thread = sound_asked && sound_made ? SDL_CreateThread(make_sound, "sound", NULL) : NULL;
+    }
+    if (sound_thread) {
+        sound_blanks = blanks;
+        sound_going = 1;
+        SDL_SignalSemaphore(sound_asked);
+    } else {
+        const Uint64 from = SDL_GetTicksNS();
+        sound_frame(blanks);
+        perf_add(TIME_SOUND, from);
+    }
+}
+
+static void sound_wait(void)
+{
+    if (!sound_going)
+        return;
+    while (!SDL_WaitSemaphoreTimeout(sound_made, 100))
+        if (SDL_GetAtomicInt(&other_failed))
+            fail("%s", other_text);
+    sound_going = 0;
+    perf_add(TIME_SOUND, SDL_GetTicksNS() - sound_took);
+}
+
+static void sound_end(void)
+{
+    if (!sound_thread)
+        return;
+    sound_wait();
+    sound_blanks = 0;
+    SDL_SignalSemaphore(sound_asked);
+    SDL_WaitThread(sound_thread, NULL);
+    sound_thread = NULL;
 }
 
 static Uint64 game_from;                    /* since when the game itself works, without what it waited */
 
 void frame_shown(int blanks)
 {
-    Uint64 from;
-
     if (game_from)
         perf_add(TIME_GAME, game_from);
     else
@@ -350,9 +416,7 @@ void frame_shown(int blanks)
         quit_game();
     }
     shown++;
-    from = SDL_GetTicksNS();
-    sound_frame(blanks);
-    perf_add(TIME_SOUND, from);
+    sound_begin(blanks);
     if (hurry) {
         if (window)
             render_frame(1);
@@ -362,6 +426,7 @@ void frame_shown(int blanks)
         render_frame(1);
         wait_until(due(blanks));
     }
+    sound_wait();
     perf_frame(blanks);
     game_from = SDL_GetTicksNS();
 }
@@ -740,6 +805,7 @@ int main(int count, char **args)
         started = 1;
         call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
     }
+    sound_end();
     sound_close();
     render_end();
     input_close();
