@@ -144,7 +144,7 @@ static void come_down(SDL_FingerID id, float x, float y)
 
     if (what == MENU) {
         touch_let_go();
-        menu_open();
+        menu_open(1);
         return;
     }
     for (i = 0; i < FINGERS && what >= 0; i++)

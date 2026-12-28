@@ -174,7 +174,7 @@ void events(void)
             quit_game();
         }
         if (PHONE && e.type == SDL_EVENT_DID_ENTER_FOREGROUND && !starting && !menu_shown())
-            menu_open();                    /* the game waits until the player is ready again */
+            menu_open(0);                    /* the game waits until the player is ready again */
         if (!PHONE && e.type == SDL_EVENT_WINDOW_RESIZED && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
             settings.window_width = e.window.data1;
             settings.window_height = e.window.data2;
@@ -477,7 +477,7 @@ void frame_shown(int blanks)
     movie_at(0);
     if (shown == last) {
         if (menu_at_end)
-            menu_open();
+            menu_open(0);
         render_frame(shot_part);
         if (shot && !render_save(shot))
             fail("%s can't be written", shot);
