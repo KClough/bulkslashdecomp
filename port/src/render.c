@@ -39,6 +39,7 @@ static SDL_GPUTexture *places;              /* a small copy of targets[2], for t
 static SDL_GPUTexture *panels[3], *grounds[3];      /* the layers' dots, their kinds, their edges */
 static SDL_GPUTexture *sprites[3];          /* the same of VDP1's pictures */
 static int panels_old;
+static int tiles_old = 1;                   /* the scroll screens may be others now: see draw_tiles() */
 #endif
 /* which of the settings can be had already; on a phone some come later: see later() */
 static struct { int effects, blur, corners, glow, anew, kept, tiles; } have = { !MOBILE, !MOBILE, !MOBILE, !MOBILE, !MOBILE, 0, 0 };
@@ -1204,6 +1205,7 @@ static void send_all(SDL_GPUCommandBuffer *commands)
 
 #if MOBILE
     panels_old |= fresh;
+    tiles_old |= fresh;
     stickers_old |= fresh;
     find_stickers();
 #endif
@@ -1678,14 +1680,25 @@ static int panel_rects(int with, SDL_Rect *to)
 static int draw_tiles(SDL_GPUCommandBuffer *commands, SDL_GPURenderPass *pass, const View *v, int more, int kept)
 {
     static SDL_Rect rects[6][MOST_RECTS];
+    static int counts[6], good;
+    static struct { float size[2], sides[3]; int wide, high, kept, textures, stage; } was;      /* what they were looked up for */
     View one = *v;
-    int with, i, counts[6];
+    int with, i;
 
-    if (!panels_where(v, kept))
+    /* The pictures between two frames of the game have the same panels */
+    if (tiles_old || was.size[0] != v->size[0] || was.size[1] != v->size[1] || was.sides[0] != v->sides[0] || was.sides[1] != v->sides[1] ||
+        was.sides[2] != v->sides[2] || was.wide != width || was.high != height || was.kept != kept ||
+        was.textures != settings.smooth_textures || was.stage != stage_number) {
+        SDL_memcpy(was.size, v->size, sizeof was.size);
+        SDL_memcpy(was.sides, v->sides, sizeof was.sides);
+        was.wide = width, was.high = height, was.kept = kept, was.textures = settings.smooth_textures, was.stage = stage_number;
+        tiles_old = 0;
+        good = panels_where(v, kept);
+        for (with = 0; good && with < 6; with++)
+            good = (counts[with] = panel_rects(with, rects[with])) >= 0;
+    }
+    if (!good)
         return 0;
-    for (with = 0; with < 6; with++)
-        if ((counts[with] = panel_rects(with, rects[with])) < 0)
-            return 0;
     for (with = 5; with >= 0; with--) {     /* the whole one is bound already */
         if (with < 5 && counts[with]) {
             SDL_BindGPUGraphicsPipeline(pass, kept ? (with ? kept_one[more] : kept_bare[more]) : with ? screen_one[more] : screen_bare[more]);
