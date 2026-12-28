@@ -448,6 +448,7 @@ void settings_read(void)
     settings.control_style = 1;
 #ifdef RENDERER_GLES
     settings.touch = 2;
+    settings.far_view = settings.far_objects = 2;
 #endif
     input_defaults();
     path_of(path, sizeof path);

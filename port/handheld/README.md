@@ -34,7 +34,9 @@ disc image (`.chd`).
 
 ## Speed
 Measured on the RG DS Plus with both screens, about 70 seconds of each stage played by the test pilot: 30 pictures a second in all seven stages,
-each shown for two refreshes. "Smooth motion" gives 53 to 59 on average, down to 47 in busy places, so it is off at first.
+each shown for two refreshes. "View distance" and "Object distance" are at "Farthest" at first: with both, the two
+slowest stages (4 and 5) were measured and hold 30 too. "Smooth motion" gives 53 to 59 on average, down to 47 in busy places (measured
+with both distances at "Saturn"), so it is off at first.
 
 Not tried yet: whole stages and bosses played by hand, the ending, rumble. The right stick isn't used: it rested far from its middle on the
 unit this was made on.
