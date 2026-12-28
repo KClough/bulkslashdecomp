@@ -31,12 +31,13 @@ layout(set = 3, binding = 0) uniform Frame {
     vec4 turning[14];                       /* two rotation parameter tables, 28 numbers each (motion.c) */
 #if defined(DOTS) || defined(KEPT)
     ivec4 room[2];                          /* of the ground and of the sky: the dots that are kept, from and to */
-    ivec4 region;                           /* DOTS: the layer, 4: the ground, 5: the sky; where it goes */
+    ivec4 region;                           /* DOTS: the layer, 4: the ground, 5: the sky; where it goes. KEPT: how large each scroll
+                                               screen's place is, how many are beside each other */
 #endif
 };
 
 #ifdef KEPT
-layout(set = 2, binding = 2) uniform sampler2D panel_dots;      /* of the scroll screens, three beside each other, four dots more around */
+layout(set = 2, binding = 2) uniform sampler2D panel_dots;      /* of the scroll screens, four dots more around each */
 layout(set = 2, binding = 3) uniform sampler2D panel_kinds;
 layout(set = 2, binding = 4) uniform sampler2D panel_edges;
 layout(set = 2, binding = 5) uniform sampler2D ground_dots;     /* of the turning screen: the ground, going around after 1024; below it the sky */
@@ -44,7 +45,6 @@ layout(set = 2, binding = 6) uniform sampler2D ground_kinds;
 layout(set = 2, binding = 7) uniform sampler2D ground_edges;
 #include "kept.glsl"
 #endif
-const ivec2 PANEL = ivec2(341, 256);
 
 struct Dot { vec3 color; uint tile; uint number; bool there; bool special; bool rgb; };
 
@@ -376,7 +376,7 @@ void scroll_screen(uint n, vec2 screen)
     float cover = 1.0;
     ivec2 whole = ivec2(floor(p));
 #ifdef KEPT
-    ivec2 one = ivec2(int(n % 3u), int(n / 3u)) * PANEL + whole - ivec2(floor(p - screen + 0.001)) + 4, aside;
+    ivec2 one = ivec2(int(n) % region.z, int(n) / region.z) * region.xy + whole - ivec2(floor(p - screen + 0.001)) + 4, aside;
     vec4 color = texelFetch(panel_dots, one, 0);
     uint kind = uint(texelFetch(panel_kinds, one, 0).r * 255.0 + 0.5);
     float part = beyond(texelFetch(panel_edges, one, 0).rg, p, size.x / float(textureSize(sprite_color, 0).x), aside);

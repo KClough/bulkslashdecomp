@@ -663,6 +663,8 @@ static void set_size(int w, int h)
     x = SDL_clamp(x * times, 1, 16384);
     y = SDL_clamp(y * times, 1, 16384);
     if (x != asked_x || y != asked_y) {
+        if (asked_y)
+            pace_size((float)y / (float)asked_y);
         pace_forget();
         at_once = 1;
     }
@@ -956,7 +958,7 @@ static void find_stickers(void)
     static int room;
     int i, k, n = 0, x = 0, y = 0, high = 0;
 
-    keeps_sprites = have.kept && settings.smooth_textures == 2 && stage_number >= 0;
+    keeps_sprites = have.kept && settings.smooth_textures == 2;
     if (!keeps_sprites) {
         stickers_old = 1;
         return;
@@ -1174,17 +1176,22 @@ typedef struct {                            /* what vdp2.frag knows */
 /* ---- "Drawn" in a stage: the edges are worked out once for each dot of the layers that is seen, not for each of the screen ----
  * That is far less work where one dot covers many of the screen, and where it covers less than one there are no edges. */
 
-enum { PANEL_WIDE = 341, PANEL_HIGH = 256, AROUND = 1024, SKY_HIGH = 512 };     /* as in vdp2.frag */
+enum { AROUND = 1024, SKY_HIGH = 512 };     /* as in vdp2.frag */
 
-/* Is all of it as this expects? In the stages it is: nothing is made larger or line by line but the ground */
+/* Is all of it as this expects? In the stages it is: nothing is made larger or line by line but the ground. In the menus there is none */
 static int can_keep(const View *v)
 {
     const int which = r16u(REGISTERS + 0xB0) & 3;
+    float wide, high;
     int i;
 
-    if (!have.kept || settings.smooth_textures != 2 || !settings.calm_ground || stage_number < 0 || screen_width != 320 ||
-        screen_height > 240 || which == 3 || (which != 1 && v->turning[0].at[26] == 0) ||
-        (which != 0 && r16u(REGISTERS + 0xB4) >> 8 & 1) || (r16u(REGISTERS + 0x22) & 31) || r16u(REGISTERS + 0x9A))
+    vdp2_size(&wide, &high);                /* 320 x 224; the title is 640 x 448 */
+    if (!have.kept || settings.smooth_textures != 2 || wide > 640 || high > 448 || (stage_number >= 0 && wide > 320) ||
+        (r16u(REGISTERS + 0x22) & 31) || r16u(REGISTERS + 0x9A))
+        return 0;
+    if ((r16u(REGISTERS + 0x20) >> 4 & 1) &&
+        (stage_number < 0 || !settings.calm_ground || which == 3 || (which != 1 && v->turning[0].at[26] == 0) ||
+         (which != 0 && r16u(REGISTERS + 0xB4) >> 8 & 1)))
         return 0;
     for (i = 0; i < 4; i++) {               /* how large a step is, across and down: whole ones */
         const u32 step = REGISTERS + 0x78 + (u32)(i >> 1) * 16 + (u32)(i & 1) * 4;
@@ -1307,18 +1314,29 @@ static void draw_pieces(SDL_GPUCommandBuffer *commands, View *v, SDL_GPUTexture 
 static void layers_dots(SDL_GPUCommandBuffer *commands, View *v)
 {
     const int which = r16u(REGISTERS + 0xB0) & 3, on = r16u(REGISTERS + 0x20);
+    static int layout_before = -1;
+    float wide, high;
     Piece pieces[8];
-    int i, n = 0, x, y;
+    int i, n = 0, x, y, layout, place_x, place_y, beside;
 
-    if (!panels[0])
+    vdp2_size(&wide, &high);
+    layout = wide > 320 || high > 240;
+    place_x = layout ? 656 : 341;
+    place_y = layout ? 464 : 256;
+    beside = layout ? 2 : 3;
+    if (layout != layout_before) {
+        layout_before = layout;
         for (i = 0; i < 3; i++) {
-            picture(&panels[i], i == 2 ? EDGES : output_format, 3 * PANEL_WIDE + 1, 2 * PANEL_HIGH);
-            picture(&grounds[i], i == 2 ? EDGES : output_format, AROUND, AROUND + SKY_HIGH);
+            picture(&panels[i], i == 2 ? EDGES : output_format, beside * place_x, 2 * place_y);
+            if (!grounds[i])
+                picture(&grounds[i], i == 2 ? EDGES : output_format, AROUND, AROUND + SKY_HIGH);
         }
+        panels_old = 1;
+    }
     for (i = 0; i < 4 && panels_old; i++)
         if (on >> i & 1) {
-            const Sint32 left = i % 3 * PANEL_WIDE, top = i / 3 * PANEL_HIGH;
-            pieces[n++] = (Piece){ { i, left, top }, { left, top, 1023, 1023 }, { left, top, 320 + 8, screen_height + 8 } };
+            const Sint32 left = i % beside * place_x, top = i / beside * place_y;
+            pieces[n++] = (Piece){ { i, left, top }, { left, top, 1023, 1023 }, { left, top, (int)wide + 8, (int)high + 8 } };
         }
     if (n)
         draw_pieces(commands, v, panels, pieces, n);
@@ -1340,6 +1358,9 @@ static void layers_dots(SDL_GPUCommandBuffer *commands, View *v)
     }
     if (n)
         draw_pieces(commands, v, grounds, pieces, n);
+    v->region[0] = place_x;
+    v->region[1] = place_y;
+    v->region[2] = beside;
 }
 #endif
 

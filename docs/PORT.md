@@ -46,6 +46,9 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   work for Mali; on an Adreno 740 it made no difference. There the arithmetic of the edges took the time (20 of 33 ms at 720 lines,
   with both drivers), not the look-ups.
 - Ambient occlusion is worked out at 360 lines on phones, not 540.
+- The menus go the same way as the stages; the title is 640x448 (`vdp2_size`, not `screen_width`), so its layers have a layout of their own.
+- A phone begins with the fewest lines and, from 90 Hz on, with half as many pictures, and goes up from there. It began with all the settings
+  ask for: the title took 100 to 300 ms for a picture until enough of them were measured. Other settings for the size keep the lines there are.
 - The chip's clock doesn't see all: Android and the driver add over 1 ms to each picture. `BESIDES` in pace.c allows for it. Without it
   the phone stayed at 120 Hz with 7.8 ms, and every few pictures one was shown for two turns.
 - F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.

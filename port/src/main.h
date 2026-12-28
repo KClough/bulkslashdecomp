@@ -91,6 +91,7 @@ void pace_chip(float ms);
 int pace_turns(Uint64 refresh);
 float pace_ease(void);
 int pace_stage(void);
+void pace_size(float by);
 void pace_forget(void);
 void pace_rest(int menu);
 

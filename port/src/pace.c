@@ -26,8 +26,9 @@ static int first, count, took_count, stop;
 
 static float recent[RECENT];            /* the last ones since the last change */
 static int recent_count, skip;
+static int first_turns = 1;             /* a phone of 90 Hz and more begins with half as many, and shows all if it can */
 static int turns = 1, tries, trying;    /* how often it tried to go back to fewer; it does now */
-static float ease = 1;                  /* so many of the lines that the settings say */
+static float ease = PHONE ? 0 : 1;      /* so many of the lines that the settings say; a phone begins with the fewest */
 static float held;                      /* so many lines it could do for sure */
 static int probing;                     /* it draws more lines than what it took said for sure */
 static Uint64 since;                    /* it has too much to do for one picture each time, without a break */
@@ -161,10 +162,17 @@ void pace_rest(int menu)
     }
 }
 
+/* The settings ask for so many times the lines there were: a phone goes on with as many as before, and then tries more */
+void pace_size(float by)
+{
+    if (PHONE)
+        ease = SDL_min(ease / by, 1.0f);
+}
+
 /* Another size is asked for: what was measured is of no use */
 void pace_forget(void)
 {
-    turns = 1;
+    turns = first_turns;
     tries = trying = 0;
     patience = 0;
     change(4);
@@ -187,25 +195,29 @@ static float usual(void)
     return sorted[n * 3 / 4];
 }
 
-/* A stage begins as the last one was, menus are easy. 1: it is another size then */
+/* A stage begins as the last one was, menus are easy, but not for a phone. 1: it is another size then */
 int pace_stage(void)
 {
     static int in_stage;
+    static float menu_ease = PHONE ? 0 : 1;
     static float stage_ease;                /* the first one begins with few lines: more come soon, if the card can */
-    static int stage_turns = 1;
+    static int stage_turns;
     const float was = ease;
 
     if (!thread || in_stage == (stage_number >= 0))
         return 0;
     in_stage = !in_stage;
-    if (!in_stage)
-        stage_ease = ease, stage_turns = turns;
+    if (!in_stage) {
+        stage_ease = ease;
+        stage_turns = turns;
+    } else if (PHONE)
+        menu_ease = ease;
 #if PHONE
     phone_full_speed(0);
 #endif
-    ease = in_stage ? SDL_max(stage_ease, render_least()) : 1;
+    ease = in_stage ? SDL_max(stage_ease, render_least()) : SDL_max(menu_ease, PHONE ? render_least() : 1);
     pace_forget();
-    if (PHONE && in_stage && settings.auto_resolution)
+    if (PHONE && in_stage && stage_turns && settings.auto_resolution)
         turns = stage_turns;
     return settings.auto_resolution && ease != was;
 }
@@ -221,6 +233,11 @@ int pace_turns(Uint64 refresh)
 
     if (!thread)
         return 1;
+    if (PHONE && last != refresh) {
+        first_turns = refresh < 12000000 ? 2 : 1;
+        if (!last)
+            turns = first_turns;
+    }
     if (last && SDL_max(last, refresh) > SDL_min(last, refresh) / 4 * 5)
         pace_forget();                      /* "Smooth motion" was changed: it has more time, or less */
     last = refresh;
@@ -246,9 +263,11 @@ int pace_turns(Uint64 refresh)
     chip_count = 0;
     if (trying && now - changed > 10 * SECOND)
         tries = trying = 0;                          /* it can do as many now */
-    if (recent_count < ENOUGH)
+    if (recent_count < (PHONE ? 4 : ENOUGH))
         return turns;
     card = usual();
+    if (recent_count < ENOUGH && card < budget * (float)turns * 2.2f)
+        return turns;                       /* a few say enough where it is far too slow */
     all = budget * (float)turns - BESIDES;
 #if PHONE
     /* Full speed only where it is of use. What it takes then says what it can do */
