@@ -55,7 +55,7 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   mouse.c. They are hidden while there is a pad; one that never says anything (some phones report such) doesn't count once
   somebody touches the screen. Their size, opacity, places, side, the stick's kind and the steering's speed can be set. render.c draws
   them over the finished picture, beside it too. SDL doesn't make mouse events of fingers: the menu takes them itself.
-  Once a finger touches it, the menu has larger lines with buttons and bars (`big_menu()` in menu.c); a pad or a key brings the small ones back.
+  Its lines are large enough for them, and the same for the mouse, keys and pads.
   Their places come from the size of the picture that Android shows, which isn't always the window's.
 - The icon, for Android and Windows, is drawn by `port/tools/icon.py`.
 - F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.

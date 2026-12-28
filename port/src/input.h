@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include "port.h"
 
+enum { MOUSE = 1000, WHEEL = 1100, PAD = 2000, AXIS = 2100, CODES = 2200 };
 enum { BUTTONS = 13, SLOTS = 3, PAD_SLOT = 2 };     /* for each button two keys or mouse buttons, and one of the pad */
 extern const char *const button_names[BUTTONS], *const button_keys[BUTTONS], *const button_helps[BUTTONS];
 extern int bound[BUTTONS][SLOTS];                   /* what input_code gives; 0: nothing */
@@ -28,6 +29,7 @@ int same_word(const char *a, const char *b);
 /* mouse.c */
 void mouse_capture(SDL_Window *w);
 void mouse_moved(const SDL_Event *e);
+void input_pad_way(int *x, int *y);                  /* where the pad's cross or left stick points: -1, 0 or 1 each, not both */
 void mouse_drag(float x, float y);                  /* a finger does the same */
 u16 mouse_buttons(int playing, u16 others);         /* others: what else is pressed */
 

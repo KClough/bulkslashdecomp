@@ -8,7 +8,6 @@
 enum { UP = 0x1000, DOWN = 0x2000, LEFT = 0x4000, RIGHT = 0x8000, START = 0x0800, A = 0x0400, B = 0x0100, C = 0x0200,
        X = 0x0040, Y = 0x0020, Z = 0x0010, L = 0x0008, R = 0x0080 };
 /* codes: a key's scancode; from MOUSE on the mouse's buttons, then its wheel; the pad's buttons; its axes, two for each */
-enum { MOUSE = 1000, WHEEL = 1100, PAD = 2000, AXIS = 2100, CODES = 2200 };
 enum { STICK = 16000, TRIGGER = 12000, WHEEL_TIME = 80, TAP_TIME = 100 };
 
 static const u16 bits[BUTTONS] = { UP, DOWN, LEFT, RIGHT, A, B, C, X, Y, Z, L, R, START };
@@ -97,6 +96,26 @@ void input_defaults_all(void)
 }
 
 int input_pad(void) { return gamepad != NULL; }
+
+void input_pad_way(int *x, int *y)
+{
+    const int far = 16000;
+    const int across = gamepad ? SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX) : 0, along = gamepad ? SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY) : 0;
+
+    *x = *y = 0;
+    if (!gamepad)
+        return;
+    if (SDL_abs(across) > far || SDL_abs(along) > far) {
+        if (SDL_abs(across) > SDL_abs(along))
+            *x = across < 0 ? -1 : 1;
+        else
+            *y = along < 0 ? -1 : 1;
+        return;
+    }
+    *y = SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) - SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    if (!*y)
+        *x = SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) - SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+}
 
 void input_close(void)
 {

@@ -458,14 +458,15 @@ static int moving;                          /* the player puts the buttons on th
 enum { moving = 0 };
 #endif
 
-static int fingered;                        /* a finger was the last to do something here: all is larger then */
+static int fingered;                        /* a finger was the last to do something here */
+static int padded;                          /* or a pad: the hints are for that */
 static Uint64 seen_until;                   /* the controls on the screen, after something about them changed */
 
 int menu_shows_touch(void)
 {
 #if PHONE
     if (shown && page == ON_TOUCH)
-        return moving ? 2 : !fingered || SDL_GetTicks() < seen_until;
+        return moving ? 2 : SDL_GetTicks() < seen_until;
 #endif
     return 0;
 }
@@ -480,8 +481,21 @@ int menu_restarts(void)
     return yes;
 }
 
+/* What a finger or the mouse holds in the menu */
+static struct {
+    SDL_FingerID id;
+    int down, row, part;                    /* which finger, and what it came down on */
+    int moves, slides, repeated;            /* the list; a number; the button is held */
+    float x, y, scrolled;                   /* where it began */
+    Uint64 since;
+} touch;
+static int crossed;                         /* the pad's cross went down, and that was seen to */
+static Uint64 way_since;                    /* the pad points somewhere since then; 0: it has to let go first */
+
 void menu_open(int by_finger)
 {
+    SDL_zero(touch);
+    way_since = 0;
     fingered |= by_finger || (PHONE && !input_pad());
     touch_let_go();
     shown = 1;
@@ -607,8 +621,6 @@ static void press(void)
             preset(line == SATURN ? &as_on_the_saturn : &modern);
         sure = fingered && sure != line ? line : 0;         /* a finger slips easily */
     }
-    else if (line == rows() - 1)
-        back();
     else if (page == ON_PAD && line == BUTTONS)
         input_defaults_all();
     else if (page == ON_PAD && line == BUTTONS + 1)
@@ -630,30 +642,8 @@ void menu_place(float x, float y, float size)
     place_size = size;
 }
 
-enum { LEFT = 20, RIGHT = 300, TITLE = 20, FOOT = 44, CELL = 72 };
-static float step_of(void) { return page == ON_PAD ? 10 : rows() > 13 ? 11 : page == MAIN || rows() > 12 ? 12 : 14; }
-static float height_of(void) { return TITLE + (page == ON_PAD ? 16 : 8) + (float)rows() * step_of() + FOOT; }
-static float top_of(void) { return SDL_floorf((HEIGHT - height_of()) / 2); }
-static float row_y(int row) { return top_of() + TITLE + (page == ON_PAD ? 16 : 8) + (float)row * step_of(); }
+enum { CELL = 72 };
 static float cell_x(int k) { return (float)(96 + CELL * k - 4 * (k > 0)); }
-
-/* The mouse: the line under it is chosen, and pressed. 1: there is one */
-static int point(float x, float y)
-{
-    int row, k;
-
-    x = (x - place_x) / place_size;
-    y = (y - place_y) / place_size;
-    row = (int)SDL_floorf((y - row_y(0) + (step_of() - 8) / 2) / step_of());
-    if (x < LEFT || x >= RIGHT || row < 0 || row >= rows())
-        return 0;
-    line = row;
-    if (page == ON_PAD && row < BUTTONS)
-        for (k = 0; k < SLOTS; k++)
-            if (x >= cell_x(k) - 2)
-                slot = k;
-    return 1;
-}
 
 /* The key, mouse button or button of the pad that was asked for. Those of the menu itself stay what they are, and so do
  * F11 for the full screen and Escape, which here means: nothing. */
@@ -671,6 +661,10 @@ static int answer(const SDL_Event *e)
         asking = 0;
         return 1;
     }
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && slot != PAD_SLOT) {         /* there may be no keyboard */
+        asking = 0;
+        return 1;
+    }
     code = input_code(e, &pad);
     if (!code || code == SDL_SCANCODE_F11 || pad != (slot == PAD_SLOT))
         return e->type == SDL_EVENT_KEY_DOWN && code != SDL_SCANCODE_F11;
@@ -683,17 +677,10 @@ static int answer(const SDL_Event *e)
     return 1;
 }
 
-/* ---- for fingers: larger lines that a finger moves up and down, with buttons to change them ---- */
+/* ---- the lines: as large as a finger needs them, with buttons to change them. A finger or the wheel moves them up and down ---- */
 
 enum { LIST = 30, LIST_END = 206, TALL = 24, LESS = 162, WORD = 190, MORE = 286, EDGE = 314, NOTHING = -1, TO_BACK = -2, TO_CLOSE = -3 };
 enum { WHOLE, ON_LESS, ON_MORE, ON_WORD, ON_SLOT };                 /* the parts of a line */
-static struct {
-    SDL_FingerID id;
-    int down, row, part;                    /* which finger, and what it came down on */
-    int moves, slides, repeated;            /* the list; a number; the button is held */
-    float x, y, scrolled;                   /* where it began */
-    Uint64 since;
-} touch;
 static float scrolled;
 static int scrolled_page = -1;
 
@@ -750,6 +737,24 @@ static void find_part(float x, float y)
     }
 }
 
+/* The speed test hides the menu */
+static int testing(void)
+{
+#if PHONE
+    char text[8];
+    return phone_test(text, sizeof text);
+#else
+    return 0;
+#endif
+}
+
+static void stop_test(void)
+{
+#if PHONE
+    phone_test_stop();
+#endif
+}
+
 /* A number has a bar for its values */
 static void slide(float x)
 {
@@ -798,35 +803,27 @@ static void repeat(void)
     change(touch.part == ON_LESS ? -1 : 1);
 }
 
-static void finger(const SDL_Event *e)
+/* A finger or the mouse, in the screen's dots. type: as for a finger */
+static void pointer(Uint32 type, SDL_FingerID id, float x, float y)
 {
-    float x, y;
-
-    touch_at(e, &x, &y);
     x = (x - place_x) / place_size;
     y = (y - place_y) / place_size;
-    if (e->type == SDL_EVENT_FINGER_DOWN) {
-        if (touch.down)
+    if (type == SDL_EVENT_FINGER_DOWN) {
+        if (touch.down && touch.id != id)
             return;
         SDL_zero(touch);
-        touch.id = e->tfinger.fingerID;
+        touch.id = id;
         touch.down = 1;
         touch.x = x;
         touch.y = y;
         touch.since = SDL_GetTicks();
         touch.row = NOTHING;
-        if (!fingered) {                    /* it was for what was there before the lines grew */
-            fingered = 1;
-            scrolled_page = -1;
-            touch.repeated = 1;
-            return;
-        }
         right_scroll();
         touch.scrolled = scrolled;
         find_part(x, y);
         return;
     }
-    if (!touch.down || touch.id != e->tfinger.fingerID)
+    if (!touch.down || touch.id != id)
         return;
     if (!touch.moves && !touch.slides && !touch.repeated) {
         const float far_x = SDL_fabsf(x - touch.x), far_y = SDL_fabsf(y - touch.y);
@@ -840,16 +837,135 @@ static void finger(const SDL_Event *e)
         slide(x);
     else if (touch.moves)
         scroll_to(touch.scrolled + touch.y - y);
-    if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
+    if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED) {
         touch.down = 0;
-        if (e->type == SDL_EVENT_FINGER_UP && !touch.moves && !touch.slides)
+        if (type == SDL_EVENT_FINGER_UP && !touch.moves && !touch.slides)
             tap();
     }
 }
 
+static void finger(const SDL_Event *e)
+{
+    float x, y;
+
+    fingered = 1;
+    touch_at(e, &x, &y);
+    pointer(e->type, e->tfinger.fingerID, x, y);
+}
+
+/* The line under it is the chosen one. 1: the right button, back */
+static int mouse(const SDL_Event *e)
+{
+    const int moves = e->type == SDL_EVENT_MOUSE_MOTION;
+    SDL_Window *w = SDL_GetWindowFromID(moves ? e->motion.windowID : e->button.windowID);
+    const float dots = w ? SDL_GetWindowPixelDensity(w) : 1;
+    const float x = (moves ? e->motion.x : e->button.x) * dots, y = (moves ? e->motion.y : e->button.y) * dots;
+
+    if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        scroll_to(scrolled - e->wheel.y * TALL);
+        return 0;
+    }
+    if (!moves)
+        fingered = padded = 0;
+    if (moves && !touch.down) {
+        right_scroll();
+        find_part((x - place_x) / place_size, (y - place_y) / place_size);
+        if (touch.row >= 0)
+            line = touch.row;
+        if (touch.row >= 0 && touch.part >= ON_SLOT)
+            slot = touch.part - ON_SLOT;
+    } else if (moves)
+        pointer(SDL_EVENT_FINGER_MOTION, 0, x, y);
+    else if (e->button.button == SDL_BUTTON_LEFT)
+        pointer(e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP, 0, x, y);
+    return e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_RIGHT;
+}
+
+/* By keys or a pad. 1: one that nobody sees was chosen, as after a finger: at first it is only shown */
+static int is_hidden(int was_finger)
+{
+    const float y = (float)line * TALL + TALL / 2 - scrolled;
+
+    if (page == MAIN)
+        return was_finger && line != sure;
+    if (scrolled_page != page || (y >= 0 && y < LIST_END - list_top()))
+        return 0;
+    line = SDL_clamp((int)(scrolled / TALL) + (y < 0 ? 1 : 5), 0, big_rows() - 1);
+    return 1;
+}
+
+/* The chosen line can be seen */
+static void show_line(void)
+{
+    const float y = (float)line * TALL, high = LIST_END - list_top();
+
+    right_scroll();
+    if (y < scrolled)
+        scroll_to(y);
+    else if (y + TALL + 2 > scrolled + high)
+        scroll_to(y + TALL + 2 - high);
+}
+
+/* What the pad's cross, its stick and the arrow keys do */
+static void go(int x, int y)
+{
+    const int count = big_rows();
+
+    if (y)
+        line = (line + count + y) % count;
+    else if (x && page == MAIN)
+        line = (line + (count + 1) / 2) % count;            /* the other row */
+    else if (x)
+        change(x);
+    show_line();
+    if ((page != MAIN && page < CHEATS + 1) || line != sure)
+        sure = 0;
+}
+
+/* The cross goes on while it is held, and the stick does the same as the cross. Words don't go on: they would run by */
+static void hold_way(void)
+{
+    static int was_x, was_y, again;
+    const Uint64 now = SDL_GetTicks();
+    const Line *l = setting(line);
+    int x, y, first;
+
+    input_pad_way(&x, &y);
+    if (!x && !y) {
+        way_since = now;
+        was_x = was_y = again = crossed = 0;
+        return;
+    }
+    if (!way_since || asking)
+        return;
+    first = x != was_x || y != was_y;
+    was_x = x;
+    was_y = y;
+    if (first) {
+        way_since = now;
+        again = 0;
+        if (crossed) {                      /* menu_event() did it */
+            crossed = 0;
+            return;
+        }
+    } else if (now - way_since < (again ? 110 : 400) || (x && (!l || l->words)))
+        return;
+    else {
+        again = 1;
+        way_since = now;
+    }
+    if (is_hidden(fingered))
+        show_line();
+    else
+        go(x, y);
+    fingered = 0;
+    padded = 1;
+    touch.down = 0;
+}
+
 int menu_event(const SDL_Event *e)
 {
-    const int count = rows();
+    const int was_finger = fingered;
     int up = 0, down = 0, left = 0, right = 0, yes = 0, no = 0, open = 0, clear = 0;
 
     if (shown && asking)
@@ -870,6 +986,7 @@ int menu_event(const SDL_Event *e)
 #endif
     if (e->type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode k = e->key.scancode;
+        padded &= PHONE && k == SDL_SCANCODE_F1;
         fingered &= PHONE && k == SDL_SCANCODE_F1;          /* Android's Back is that too */
         open = k == SDL_SCANCODE_F1 && !e->key.repeat;
         up = k == SDL_SCANCODE_UP;
@@ -884,6 +1001,7 @@ int menu_event(const SDL_Event *e)
     } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         const int b = e->gbutton.button;
         fingered = 0;
+        padded = 1;
         open = b == SDL_GAMEPAD_BUTTON_BACK;
         up = b == SDL_GAMEPAD_BUTTON_DPAD_UP;
         down = b == SDL_GAMEPAD_BUTTON_DPAD_DOWN;
@@ -892,32 +1010,23 @@ int menu_event(const SDL_Event *e)
         yes = b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_START;
         no = b == SDL_GAMEPAD_BUTTON_EAST;
         clear = b == SDL_GAMEPAD_BUTTON_WEST;
-    } else if (shown && (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
-        SDL_Window *w = SDL_GetWindowFromID(e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.windowID : e->button.windowID);
-        const float dots = w ? SDL_GetWindowPixelDensity(w) : 1;
-        const float x = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x) * dots;
-        const float y = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y) * dots;
-        const int on = point(x, y);
-        if (e->type == SDL_EVENT_MOUSE_MOTION)
+    } else if (shown && testing() && (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN))
+        return 1;
+    else if (shown && (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                         e->type == SDL_EVENT_MOUSE_WHEEL)) {
+        no = mouse(e);
+        if (!no) {
+            if ((page != MAIN && page < CHEATS + 1) || line != sure)
+                sure = 0;
             return 1;
-        no = e->button.button == SDL_BUTTON_RIGHT;
-        fingered = 0;
-        if (on && e->button.button == SDL_BUTTON_LEFT) {
-            if (setting(line) && (x - place_x) / place_size < 236 && (x - place_x) / place_size > 180)
-                left = 1;                           /* the side of the < */
-            else
-                yes = 1;
         }
     } else if (shown && (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
                          e->type == SDL_EVENT_FINGER_CANCELED)) {
-#if PHONE
-        char text[8];
-        if (phone_test(text, sizeof text)) {
+        if (testing()) {
             if (e->type == SDL_EVENT_FINGER_DOWN)
-                phone_test_stop();
+                stop_test();
             return 1;
         }
-#endif
         finger(e);
         if ((page != MAIN && page < CHEATS + 1) || line != sure)
             sure = 0;
@@ -929,30 +1038,26 @@ int menu_event(const SDL_Event *e)
             menu_open(0);
         return open;
     }
-#if PHONE
-    {
-        char text[8];
-        if (phone_test(text, sizeof text)) {
-            if (open || no)
-                phone_test_stop();
-            return 1;
-        }
+    if (testing()) {
+        if (open || no)
+            stop_test();
+        return 1;
     }
-#endif
+    touch.down = 0;
+    crossed = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (up || down || left || right);
     if (open)
         close();
     else if (no)
         back();
-    else if (up || down)
-        line = (line + (up ? count - 1 : 1)) % count;
-    else if (right && page == MAIN && line < LINKS)
-        press();
-    else if (left || right)
-        change(left ? -1 : 1);
+    else if ((up || down || left || right || yes || clear) && is_hidden(was_finger))
+        ;
+    else if (up || down || left || right)
+        go(right - left, down - up);
     else if (yes)
         press();
     else if (clear && page == ON_PAD && line < BUTTONS)
         input_bind(line, slot, 0);
+    show_line();
     if ((page != MAIN && page < CHEATS + 1) || line != sure)
         sure = 0;
     return 1;
@@ -1039,53 +1144,16 @@ static void write_two(float x, float y, const char *text)
     write(x, y, 0, first);
 }
 
-static void draw_row(int row)
+static void button(SDL_FRect r, int here, int down)
 {
-    const Line *l = setting(row);
-    const int here = row == line;
-    const float y = row_y(row);
-    char text[32];
-    int k;
-
-    if (page == MAIN) {
-        write(36, y, here, row < LINKS ? links[row] : row == SATURN ? "Original preset" : row == MODERN ?
-              "Modern preset" : row == RESTART ? (sure == row ? "Restart: press again" : "Restart the game") :
-              row == QUIT ? (sure == row ? "Quit: press again" : "Quit") : "Back to the game");
-        if (row < LINKS)
-            write(RIGHT - 24, y, here, ">");
-    } else if (row == rows() - 1)
-        write(36, y, here, "Back");
-#if PHONE
-    else if (page == ON_PHONE)
-        write(36, y, here, phone_row(row));
-    else if (page == ON_TOUCH && row >= rows() - 3)
-        write(36, y, here, row == rows() - 3 ? "Move the buttons..." : sure == row ? "Default: press again" : "Default");
-#endif
-    else if (page == ON_PAD && row == BUTTONS)
-        write(36, y, here, "Default");
-    else if (page == ON_PAD && row == BUTTONS + 1)
-        write(36, y, here, "Modern pad");
-    else if (page == ON_PAD) {
-        write(36, y, here, button_names[row]);
-        for (k = 0; k < SLOTS; k++)
-            write(cell_x(k), y, here && k == slot, here && k == slot && asking ? "press..." : input_name(bound[row][k]));
-    } else {
-        SDL_snprintf(text, sizeof text, "%d", *l->value);
-        if (l->words)
-            SDL_strlcpy(text, l->words[*l->value - l->low], sizeof text);
-        write(36, y, here, l->name);
-        write(RIGHT - 24 - width_of(text), y, here, text);
-        if (here) {
-            write(RIGHT - 36 - width_of(text), y, 1, "<");
-            write(RIGHT - 20, y, 1, ">");
-        }
-    }
-}
-
-static void button(SDL_FRect r, int down)
-{
-    fill(r.x, r.y, r.w, r.h, down ? 255 : 32, down ? 220 : 60, down ? 60 : 128, down ? 110 : 255);
-    SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
+    if (down)
+        fill(r.x, r.y, r.w, r.h, 136, 112, 40, 255);
+    else
+        fill(r.x, r.y, r.w, r.h, here ? 56 : 32, here ? 100 : 60, here ? 200 : 128, 255);
+    if (here)
+        SDL_SetRenderDrawColor(pen, 255, 220, 60, 255);
+    else
+        SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
     SDL_RenderRect(pen, &r);
 }
 
@@ -1110,9 +1178,9 @@ static void draw_big_row(int row)
         if (here)
             fill(r.x, r.y, LESS - r.x, r.h, 40, 72, 150, 255);
         write(8, y, here, l->name);
-        button(less, held == ON_LESS);
+        button(less, 0, held == ON_LESS);
         big_word(less, 1, "<");
-        button(more, held == ON_MORE);
+        button(more, 0, held == ON_MORE);
         big_word(more, 1, ">");
         SDL_snprintf(text, sizeof text, "%d", *l->value);
         if (l->words)
@@ -1130,20 +1198,20 @@ static void draw_big_row(int row)
         for (k = 0; k < SLOTS; k++) {
             const SDL_FRect cell = { cell_x(k) - 4, r.y, (k < SLOTS - 1 ? cell_x(k + 1) - 4 : EDGE) - cell_x(k) + 2, r.h };
             const int chosen = here && k == slot;
-            button(cell, held == ON_SLOT + k);
+            button(cell, chosen, held == ON_SLOT + k);
             big_word(cell, chosen, chosen && asking ? "press..." : input_name(bound[row][k]));
         }
         return;
     }
-    button(r, held == WHOLE);
+    button(r, here && (page != MAIN || !fingered || sure == row), held == WHOLE);
     if (page == MAIN)
-        SDL_strlcpy(text, sure == row && row >= LINKS ? "Tap again" : row < LINKS ? links[row] : row == SATURN ? "Original preset" :
+        SDL_strlcpy(text, sure == row && row >= LINKS ? (fingered ? "Tap again" : "Press again") : row < LINKS ? links[row] : row == SATURN ? "Original preset" :
                     row == MODERN ? "Modern preset" : row == RESTART ? "Restart the game" : "Quit", sizeof text);
 #if PHONE
     else if (page == ON_PHONE)
         SDL_strlcpy(text, phone_row(row), sizeof text);
     else if (page == ON_TOUCH)
-        SDL_strlcpy(text, row == rows() - 3 ? "Move the buttons..." : sure == row ? "Default: tap again" : "Default", sizeof text);
+        SDL_strlcpy(text, row == rows() - 3 ? "Move the buttons..." : sure == row ? fingered ? "Default: tap again" : "Default: press again" : "Default", sizeof text);
 #endif
     else
         SDL_strlcpy(text, row == BUTTONS ? "Default" : "Modern pad", sizeof text);
@@ -1156,14 +1224,12 @@ static const char *help_now(void)
     const char *help;
 
     if (asking)
-        help = slot == PAD_SLOT ? fingered ? "A button of the pad. Tap: cancel" : "A button of the pad, or Escape" :
-            fingered ? "A key or a mouse button. Tap: cancel" : "Key, mouse, wheel, or Escape";
+        help = slot == PAD_SLOT ? fingered ? "A button of the pad. Tap: cancel" : padded ? "A button of the pad. Back: cancel" : "A button of the pad, or Escape" :
+            fingered ? "A key or a mouse button. Tap: cancel" : padded ? "Key, mouse, wheel. Any pad button: cancel" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
         help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
             "Widescreen, smooth motion, effects, better sound" : sure ? fingered ? "Tap something else to cancel" : PHONE ? "Move away to cancel" : "Move away or press Esc to cancel" :
             line == RESTART ? "From the title. This run is lost, your saves stay" : line == QUIT ? "This run is lost, your saves stay" : "";
-    else if (line == rows() - 1)
-        help = "";
 #if PHONE
     else if (page == ON_PHONE)
         help = phone_help(line);
@@ -1178,18 +1244,34 @@ static const char *help_now(void)
     return help;
 }
 
-static SDL_Surface *big_menu(void)
+static void write_hint(void)
+{
+    const char *const yes = padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_SOUTH) : "Enter", *const no = padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_EAST) : "Esc";
+    char text[64];
+
+    if (page == MAIN)
+        SDL_snprintf(text, sizeof text, "%s: open     %s: close", yes, no);
+    else if (page == ON_PAD)
+        SDL_snprintf(text, sizeof text, "%s: set  %s: none  %s: back", yes, padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_WEST) : "Del", no);
+    else
+        SDL_snprintf(text, sizeof text, "< >: change     %s: back", no);
+    write(12, LIST_END + 21, 0, text);
+}
+
+static void draw_menu(void)
 {
     static const char *const heads[SLOTS] = { "Key", "/ mouse", "Pad" };
     const SDL_FRect box = { 0, 0, WIDTH, HEIGHT }, to_back = { 4, 4, 64, 20 }, to_close = { 260, 4, 56, 20 };
     const SDL_Rect list = { 0, (int)list_top(), WIDTH, LIST_END - (int)list_top() };
     const float all = (float)big_rows() * TALL + 2;
+    const char *help;
     int i;
 
     right_scroll();
     scroll_to(scrolled);
     if (line >= big_rows())
         line = 0;
+    hold_way();
     repeat();
     fill(0, 0, WIDTH, HEIGHT, 8, 16, 48, 236);
     fill(0, 0, WIDTH, LIST - 2, 24, 48, 112, 245);
@@ -1199,10 +1281,10 @@ static SDL_Surface *big_menu(void)
     if (page == MAIN)
         write(12, 10, 0, "BULK SLASH");
     else {
-        button(to_back, touch.down && touch.row == TO_BACK);
+        button(to_back, 0, touch.down && touch.row == TO_BACK);
         big_word(to_back, 1, "< Back");
     }
-    button(to_close, touch.down && touch.row == TO_CLOSE);
+    button(to_close, 0, touch.down && touch.row == TO_CLOSE);
     big_word(to_close, 1, "Close");
     big_word((SDL_FRect){ 0, 4, WIDTH, 20 }, 0, pages[page]);
     for (i = 0; page == ON_PAD && i < SLOTS; i++)
@@ -1214,18 +1296,14 @@ static SDL_Surface *big_menu(void)
     if (page != MAIN && all > (float)list.h)            /* there is more */
         fill(WIDTH - 4, (float)list.y + scrolled * (float)list.h / all, 2, (float)(list.h * list.h) / all, 255, 220, 60, 255);
     fill(6, LIST_END + 1, WIDTH - 12, 1, 60, 84, 140, 255);
-    write_two(12, LIST_END + 9, page == MAIN && line < LINKS ? "Tap what you want to change" : help_now());
-    SDL_RenderPresent(pen);
-    return picture;
+    help = help_now();
+    if (!fingered && !asking && SDL_strlen(help) <= 32)
+        write_hint();
+    write_two(12, LIST_END + 9, page == MAIN && line < LINKS && fingered ? "Tap what you want to change" : help);
 }
 
 SDL_Surface *menu_picture(void)
 {
-    static const char *const heads[SLOTS] = { "Key", "/ mouse", "Pad" };
-    const float top = top_of(), high = height_of();
-    const SDL_FRect box = { LEFT, top, RIGHT - LEFT, high };
-    int i;
-
     need_pen();
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
 #if PHONE
@@ -1243,9 +1321,9 @@ SDL_Surface *menu_picture(void)
         if (phone_test(text, sizeof text)) {
             SDL_SetRenderDrawColor(pen, 0, 0, 0, 0);
             SDL_RenderClear(pen);
-            fill(LEFT, 4, RIGHT - LEFT, 28, 8, 16, 48, 236);
-            write(LEFT + 8, 8, 1, "Speed test");
-            write(LEFT + 8, 20, 0, text);
+            fill(20, 4, 280, 28, 8, 16, 48, 236);
+            write(28, 8, 1, "Speed test");
+            write(28, 20, 0, text);
             SDL_RenderPresent(pen);
             return picture;
         }
@@ -1253,31 +1331,7 @@ SDL_Surface *menu_picture(void)
 #endif
     SDL_SetRenderDrawColor(pen, 0, 0, 0, 96);               /* the game is darker behind it */
     SDL_RenderClear(pen);
-    if (fingered)
-        return big_menu();
-    fill(LEFT, top, RIGHT - LEFT, high, 8, 16, 48, 236);
-    fill(LEFT, top, RIGHT - LEFT, TITLE - 2, 24, 48, 112, 245);
-    fill(LEFT, top + TITLE - 2, RIGHT - LEFT, 1, 255, 220, 60, 255);
-    SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
-    SDL_RenderRect(pen, &box);
-    write(32, top + 6, 0, "BULK SLASH");
-    write(RIGHT - 12 - width_of(pages[page]), top + 6, 0, pages[page]);
-    for (i = 0; page == ON_PAD && i < SLOTS; i++)
-        write(cell_x(i), top + TITLE + 3, 0, heads[i]);
-    if (page == MAIN)
-        fill(LEFT + 8, row_y(SATURN) - (step_of() < 12 ? 2 : 3), RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
-    if (page != ON_PAD)
-        fill(LEFT + 8, row_y(rows() - 1) - (step_of() < 12 && page == MAIN ? 2 : 3), RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
-    fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, RIGHT - LEFT - 6, step_of(), 40, 72, 150, 255);
-    fill(LEFT + 3, row_y(line) - (step_of() - 8) / 2, 3, step_of(), 255, 220, 60, 255);
-    for (i = 0; i < rows(); i++)
-        draw_row(i);
-
-    fill(LEFT + 8, top + high - 40, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
-    write_two(32, top + high - 35, help_now());
-    write(32, top + high - 13, 0, PHONE ? (page == MAIN ? "Bottom: open  Right: close" : page == ON_PAD ? "Bottom: set  Right: back" :
-        page == CHEATS + 1 ? "Bottom: choose  Right: back" : "< >: change  Right: back") : page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ?
-        "Enter: set  Del: none  Esc: back" : "< >: change      Esc: back");
+    draw_menu();
     SDL_RenderPresent(pen);
     return picture;
 }
