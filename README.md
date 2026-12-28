@@ -1,0 +1,1 @@
+The game's code as C, made with the English disc (patch 1.001) by `port/tools/translate.py --en`, `port/n3ds/tools/driver.py` and `port/n3ds/tools/dsp_programs.py` of the branch [n3ds](https://github.com/KClough/bulkslashdecomp/tree/n3ds). The automatic 3DS build uses it. No pictures, sound, music, films or stage data are in it: they are read from the player's own disc.
