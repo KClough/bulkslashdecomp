@@ -36,9 +36,15 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   output then says "starts stage". Without it nothing but menus was compared.
 - Phones have shaders of their own: `_lean`, `_anew` (with "Drawn" textures) and `_sky`, from the same files. In them what looks
   up a dot is written once, in a loop, and nothing is kept in an array: both made the PC's shader several times slower there.
-  They draw the same as the PC's, but for a few dots by 2 of 255 with "Drawn".
-- Phones read the Saturn's memory from textures (`saturn.glsl`), not from buffers as the PC does: Adreno's two drivers both take
-  about 20 ns for a dot of the screen with "Drawn" from buffers, for about ten look-ups of three reads each.
+  They draw the same as the PC's, but for a few dots.
+- With "Drawn", phones work out the edges in a stage once for each dot of the artwork (`_dots`, `edges.frag`), not for each of the screen;
+  `_kept` then only looks them up. `can_keep()` in render.c says for which stage's layers that is right; everything else is drawn by
+  `_anew`. The ground's dots go around in a window of 1024x1024, enough for all that isn't smaller than a dot of the screen;
+  VDP1's pictures are put on a sheet for each of the game's frames. In software a whole picture took half as long.
+- Phones read the Saturn's memory from textures (`saturn.glsl`), not from buffers as the PC does. By Arm's compiler that is far less
+  work for Mali; on an Adreno 740 it made no difference. There the arithmetic of the edges took the time (20 of 33 ms at 720 lines,
+  with both drivers), not the look-ups.
+- Ambient occlusion is worked out at 360 lines on phones, not 540.
 - F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.
 - A driver is only used by a new process: "Restart to use this driver", or "Restart the game" while one waits, ends the app, and
   `AgainActivity` starts it again.

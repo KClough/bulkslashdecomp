@@ -1,14 +1,22 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#ifdef KEPT
+#define FIRST_BUFFER 8
+#else
 #define FIRST_BUFFER 2
+#endif
 #include "saturn.glsl"
 /* ANEW and SKY are lean ones too: with the edges drawn anew; and nothing but the sky all around.
+ * DOTS and KEPT: the same as ANEW in a stage, in two steps: each layer's dots go into a texture (DOTS), edges.frag finds their
+ * edges, and KEPT makes the picture of both.
  * LEAN (vdp2_lean, for phones): without the edges drawn anew, and each part is written only once. A driver puts a copy of a function
  * wherever it is called; some phones' never get done with the hundreds of copies of the whole one */
 /* VDP2: the scroll screens, the turning screen, and VDP1's picture among them by priority */
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 color_out;
-#ifndef SKY
+#ifdef DOTS
+layout(location = 1) out vec2 kind_out;     /* 1: in front, 2: its color is calculated; how much of it is water */
+#elif !defined(SKY)
 layout(location = 1) out vec4 scene_out;    /* what shines; how much of the dot is no panel */
 layout(location = 2) out vec4 world_out;    /* the picture without the panels; how much of it is water */
 #endif
@@ -21,7 +29,22 @@ layout(set = 3, binding = 0) uniform Frame {
     vec4 world;                             /* the field of view: a dot of the world for so many of the picture; its middle
                                              * w 1: only the sky is drawn, all around: y: the dot in the middle, z: at the horizon */
     vec4 turning[14];                       /* two rotation parameter tables, 28 numbers each (motion.c) */
+#if defined(DOTS) || defined(KEPT)
+    ivec4 room[2];                          /* of the ground and of the sky: the dots that are kept, from and to */
+    ivec4 region;                           /* DOTS: the layer, 4: the ground, 5: the sky; where it goes */
+#endif
 };
+
+#ifdef KEPT
+layout(set = 2, binding = 2) uniform sampler2D panel_dots;      /* of the scroll screens, three beside each other, four dots more around */
+layout(set = 2, binding = 3) uniform sampler2D panel_kinds;
+layout(set = 2, binding = 4) uniform sampler2D panel_edges;
+layout(set = 2, binding = 5) uniform sampler2D ground_dots;     /* of the turning screen: the ground, going around after 1024; below it the sky */
+layout(set = 2, binding = 6) uniform sampler2D ground_kinds;
+layout(set = 2, binding = 7) uniform sampler2D ground_edges;
+#include "kept.glsl"
+#endif
+const ivec2 PANEL = ivec2(341, 256);
 
 struct Dot { vec3 color; uint tile; uint number; bool there; bool special; bool rgb; };
 
@@ -284,6 +307,21 @@ vec4 dot_color(ivec2 p)
 }
 #endif
 
+/* Is its color calculated with what is behind it? */
+bool scroll_mixes(uint n, Dot d)
+{
+    uint calc = reg(0xECu), choice = reg(0xEEu) >> (n * 2u) & 3u;
+    return (calc >> n & 1u) != 0u && (choice == 0u || choice == 1u && d.special ||
+           choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
+}
+
+bool turning_mixes(Dot d)
+{
+    uint choice = reg(0xEEu) >> 8 & 3u;
+    return (reg(0xECu) & 16u) != 0u && (choice == 0u || choice == 1u && d.special ||
+           choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
+}
+
 void scroll_screen(uint n, vec2 screen)
 {
     uint on = reg(0x20u);
@@ -337,6 +375,27 @@ void scroll_screen(uint n, vec2 screen)
     bool front;
     float cover = 1.0;
     ivec2 whole = ivec2(floor(p));
+#ifdef KEPT
+    ivec2 one = ivec2(int(n % 3u), int(n / 3u)) * PANEL + whole - ivec2(floor(p - screen + 0.001)) + 4, aside;
+    vec4 color = texelFetch(panel_dots, one, 0);
+    uint kind = uint(texelFetch(panel_kinds, one, 0).r * 255.0 + 0.5);
+    float part = beyond(texelFetch(panel_edges, one, 0).rg, p, size.x / float(textureSize(sprite_color, 0).x), aside);
+    if (part > 0.0) {
+        vec4 other = texelFetch(panel_dots, one + aside, 0);
+        if (color.a > 0.5 && other.a > 0.5)
+            color.rgb = mix(color.rgb, other.rgb, part);
+        else if (color.a > 0.5)
+            cover = 1.0 - part;
+        else if (other.a > 0.5) {
+            color = other;
+            kind = uint(texelFetch(panel_kinds, one + aside, 0).r * 255.0 + 0.5);
+            cover = part;
+        }
+    }
+    if (color.a < 0.5)
+        return;
+    front = (kind & 1u) != 0u;
+#else
 #ifdef ANEW
     Dot d;
     {                                       /* the dot itself, those around it, then the one beyond the edge */
@@ -399,18 +458,22 @@ void scroll_screen(uint n, vec2 screen)
 #endif
     if (!d.there)
         return;
+#endif
     uint special = reg(0xEAu) >> (n * 2u) & 3u;
     if (special != 0u)
         priority = (priority & 6u) | (front ? 1u : 0u);
     if (priority == 0u)
         return;
-    uint calc = reg(0xECu), choice = reg(0xEEu) >> (n * 2u) & 3u;
     Layer l;
+#ifdef KEPT
+    l.color = color.rgb;
+    l.mixes = (kind & 2u) != 0u;
+#else
     l.color = d.color;
+    l.mixes = scroll_mixes(n, d);
+#endif
     l.priority = priority * 8u + 5u - (n == 0u ? 1u : n + 1u);
     l.ratio = float(reg(0x108u + (n & 2u)) >> ((n & 1u) * 8u) & 31u) / 32.0;
-    l.mixes = (calc >> n & 1u) != 0u && (choice == 0u || choice == 1u && d.special ||
-              choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
     l.offset = (reg(0x110u) >> n & 1u) != 0u;
     l.second = (reg(0x112u) >> n & 1u) != 0u;
     l.cover = cover;
@@ -444,6 +507,7 @@ vec2 turned(uint number, vec2 p, out bool gone)
         gone = below <= 0.0;
         return vec2(dot(vec3(T(0u), T(1u), T(2u)), at), dot(vec3(T(3u), T(4u), T(5u)), at)) / max(below, 1e-6);
     }
+#ifndef KEPT                                /* the sky has none */
     if ((coefficients & 1u) != 0u) {
         bool words = (coefficients & 2u) != 0u, in_colors = (reg(0x0Eu) & 0x8000u) != 0u;
         uint base = (reg(0xB6u) >> (number * 8u) & 7u) * (words ? 0x20000u : 0x40000u);
@@ -471,6 +535,7 @@ vec2 turned(uint number, vec2 p, out bool gone)
         else if (what == 2u) ky = v;
         else xp = v * 256.0;
     }
+#endif
     return vec2(kx * (xs + step_x * p.x) + xp, ky * (ys + step_y * p.x) + yp);
 }
 
@@ -534,6 +599,30 @@ void turning_screen(vec2 screen, vec2 seen)
         if (off_b) below = vec2(0);
     }
     float most = max(length(aside), length(below));
+#ifdef KEPT
+    ivec2 whole = ivec2(floor(q)), where = number == 0u ? whole & 1023 : (whole & ivec2(1023, 511)) + ivec2(0, 1024);
+    bool kept = most <= 1.0 && all(greaterThanEqual(whole, room[number].xy)) && all(lessThan(whole, room[number].zw));
+    uint kind = 0u;
+    float water = 0.0;
+    if (kept) {
+        ivec2 to;
+        vec4 color = texelFetch(ground_dots, where, 0);
+        vec2 kinds = texelFetch(ground_kinds, where, 0).rg;
+        float part = beyond(texelFetch(ground_edges, where, 0).rg, q, max(most, 0.02), to);
+        if (color.a < 0.5)
+            return;
+        if (part > 0.0) {
+            to = number == 0u ? whole + to & 1023 : (whole + to & ivec2(1023, 511)) + ivec2(0, 1024);
+            vec4 other = texelFetch(ground_dots, to, 0);
+            color.rgb = mix(color.rgb, other.rgb, part * other.a);
+        }
+        d.there = true;
+        d.color = color.rgb;
+        kind = uint(kinds.r * 255.0 + 0.5);
+        front = (kind & 1u) != 0u;
+        water = number == 0u ? kinds.g : 0.0;
+    } else
+#endif
 #ifdef LEAN
     {                                       /* the dot itself, then those around it */
         bool far = most > 1.0 && options.z != 0u, soft = !far && options.y != 0u;
@@ -654,19 +743,25 @@ void turning_screen(vec2 screen, vec2 seen)
         priority = (priority & 6u) | (front ? 1u : 0u);
     if (priority == 0u)
         return;
-    uint choice = reg(0xEEu) >> 8 & 3u;
     Layer l;
     l.color = d.color;
     l.priority = priority * 8u + 5u;
     l.ratio = float(reg(0x10Cu) & 31u) / 32.0;
-    l.mixes = (reg(0xECu) & 16u) != 0u && (choice == 0u || choice == 1u && d.special ||
-              choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
+#ifdef KEPT
+    l.mixes = kept ? (kind & 2u) != 0u : turning_mixes(d);
+#else
+    l.mixes = turning_mixes(d);
+#endif
     l.offset = (reg(0x110u) & 16u) != 0u;
     l.second = (reg(0x112u) & 16u) != 0u;
     l.cover = 1.0;
     l.scene = 1.0;
     l.shine = vec3(0);
+#ifdef KEPT
+    l.water = kept ? water : number == 0u ? water_at(d) : 0.0;
+#else
     l.water = number == 0u ? water_at(d) : 0.0;
+#endif
     add(l);
 }
 
@@ -718,9 +813,41 @@ void whole_sky()
     color_out = vec4(offset_color(c, (reg(0x110u) & 16u) != 0u, (reg(0x112u) & 16u) != 0u), 1);
 }
 
+#ifdef DOTS
+/* The dots of one layer, as they are */
+void layer_dots()
+{
+    ivec2 at = ivec2(gl_FragCoord.xy) - region.yz;
+    uint n = uint(region.x);
+    bool front;
+    Dot d;
+    if (n < 4u) {
+        uint a = n < 2u ? 0x70u + n * 16u : 0x90u + (n - 2u) * 4u, character, format;
+        ivec2 from = n < 2u ? ivec2(reg(a) & 0x7FFu, reg(a + 4u) & 0x7FFu) : ivec2(reg(a) & 0x7FFu, reg(a + 2u) & 0x7FFu);
+        if (n < 2u) {
+            character = reg(0x28u) >> (n * 8u) & 255u;
+            format = character >> 4 & (n == 0u ? 7u : 3u);
+        } else {
+            character = reg(0x2Au) >> ((n - 2u) * 4u) & 15u;
+            format = character >> 1 & 1u;
+        }
+        d = scroll_dot(n, from + at - 4, character, format, front);
+    } else {
+        ivec2 from = room[n - 4u].xy - 4, around = ivec2(1023, n == 4u ? 1023 : 511);
+        d = turning_dot(from + (at - from & around), n - 4u, reg(0x2Au) >> 8, front);
+    }
+    bool mixes = n < 4u ? scroll_mixes(n, d) : turning_mixes(d);
+    color_out = d.there ? vec4(d.color, 1) : vec4(0);
+    kind_out = d.there ? vec2(((front ? 1.0 : 0.0) + (mixes ? 2.0 : 0.0)) / 255.0, n == 4u ? water_at(d) : 0.0) : vec2(0);
+}
+#endif
+
 void main()
 {
-#ifdef SKY
+#ifdef DOTS
+    layer_dots();
+}
+#elif defined(SKY)
     whole_sky();
 }
 #else

@@ -1,9 +1,20 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#ifdef KEPT
+#define FIRST_BUFFER 3
+#else
 #define FIRST_BUFFER 0
+#endif
 #include "saturn.glsl"
 /* A sprite or polygon of VDP1. What VDP2 later needs to know of each dot is settled here: its priority, its color
  * calculation ratio and what kind of dot it is. */
+/* DOTS and KEPT (for phones, with "Drawn"): each picture's dots go into a texture once (DOTS), edges.frag finds their edges, and KEPT
+ * draws with both */
+#ifdef DOTS
+layout(location = 0) out vec4 dot_out;      /* its color, if it has one */
+layout(location = 1) out vec4 number_out;   /* the dot itself in two bytes, whether there is one */
+layout(set = 3, binding = 0) uniform Piece { ivec4 where; uvec4 what; };       /* what: as `command` */
+#else
 layout(location = 0) in vec3 seen_at;
 layout(location = 1) in vec3 uvq;
 layout(location = 2) in vec3 shade;
@@ -14,6 +25,13 @@ layout(location = 2) out vec4 place_out;    /* the way the surface looks: x, y; 
 layout(location = 3) out vec4 speed_out;    /* how far it moved since the frame before, 0, 1 */
 layout(location = 4) in vec2 speed;
 layout(set = 3, binding = 0) uniform Frame { vec4 scale; uvec4 options; };
+#endif
+#ifdef KEPT
+layout(set = 2, binding = 0) uniform sampler2D kept_dots;
+layout(set = 2, binding = 1) uniform sampler2D kept_numbers;
+layout(set = 2, binding = 2) uniform sampler2D kept_edges;
+#include "kept.glsl"
+#endif
 
 /* how many bits a dot has for priority, ratio and color, by sprite type (0 to 7; from 8 on they are 8 bits) */
 void split(uint dot, out uint priority, out uint ratio, out uint number, out bool shadow)
@@ -114,6 +132,22 @@ vec4 soft(float f)
     return vec4(w.x, near.y, near.z, w.w);
 }
 
+#ifdef DOTS
+void main()
+{
+    uint dot;
+    vec3 c = vec3(0);
+    picture = what.x >> 16 << 3;
+    mode = what.y >> 16;
+    bank = what.y & 0xFFFFu;
+    format = mode >> 3 & 7u;
+    width = int(what.x >> 8 & 63u) << 3;
+    height = int(what.x & 255u);
+    bool there = fetch(clamp(ivec2(gl_FragCoord.xy) - where.xy - 2, ivec2(0), ivec2(width - 1, height - 1)), dot);
+    dot_out = there && plain(dot, c) ? vec4(c, 1) : vec4(0);
+    number_out = there ? vec4(float(dot & 255u) / 255.0, float(dot >> 8 & 255u) / 255.0, 1, 0) : vec4(0);
+}
+#else
 void main()
 {
     uint kind = command.z & 15u, drawing;
@@ -203,6 +237,23 @@ void main()
                 blended = true;
             }
 #endif
+#ifdef KEPT
+        } else if (options.y == 2u && drawing != 1u && wide < 1.0 && command.w != 0u) {
+            vec2 q = clamp(p, vec2(0.001), vec2(width, height) - 0.001);
+            ivec2 one = ivec2(command.w & 0xFFFFu, command.w >> 16 & 0x7FFFu) + 2 + ivec2(floor(q)), aside;
+            float part = beyond(texelFetch(kept_edges, one, 0).rg, q, wide, aside);
+            vec4 number = texelFetch(kept_numbers, one, 0), c = texelFetch(kept_dots, one, 0);
+            if (part > 0.0) {
+                vec4 other = texelFetch(kept_numbers, one + aside, 0), o = texelFetch(kept_dots, one + aside, 0);
+                blended = number.b > 0.5 && other.b > 0.5 && c.a > 0.5 && o.a > 0.5;
+                blend = mix(c.rgb, o.rgb, part);
+                if (part > 0.5)
+                    number = other;
+            }
+            if (number.b < 0.5)
+                discard;
+            dot = uint(number.r * 255.0 + 0.5) | uint(number.g * 255.0 + 0.5) << 8;
+#endif
         } else if (options.y != 0u && drawing != 1u) {  /* between four dots */
             vec2 q = p - 0.5, f = fract(q);
             ivec2 first = ivec2(floor(q));
@@ -272,3 +323,4 @@ void main()
     color_out = vec4(color * weight, weight);
     kind_out = vec4(float(level) / 8.0, float(strength) / 32.0, float(flags) / 64.0, cover);
 }
+#endif

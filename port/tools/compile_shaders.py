@@ -7,7 +7,7 @@ import tempfile
 PORT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHADERS = os.path.join(PORT, 'shaders')
 # made again for phones, smaller: NAME_lean and so on
-LEAN = {'quad.frag': ('lean', 'anew'), 'vdp2.frag': ('lean', 'anew', 'sky')}
+LEAN = {'quad.frag': ('lean', 'anew', 'dots', 'kept'), 'vdp2.frag': ('lean', 'anew', 'sky', 'dots', 'kept')}
 
 
 def add(out, name, to, *options):
