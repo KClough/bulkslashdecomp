@@ -1,5 +1,5 @@
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 3fabca9..46f8475 100644
+index 3fabca9..87af563 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -10120,6 +10120,13 @@ static bool VULKAN_ClaimWindow(
@@ -16,18 +16,27 @@ index 3fabca9..46f8475 100644
  
              return true;
          } else if (createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
-@@ -10222,6 +10229,14 @@ static Uint32 VULKAN_INTERNAL_RecreateSwapchain(
-     VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
+@@ -10223,7 +10230,23 @@ static Uint32 VULKAN_INTERNAL_RecreateSwapchain(
  #else
      VULKAN_INTERNAL_DestroySwapchainImage(renderer, windowData);
-+#endif
+ #endif
 +#ifndef SDL_PLATFORM_APPLE
-+    // Bulk Slash: the size the window has now, not the one from the last event seen
++    // Bulk Slash: the size the window has now, not the one from the last event seen; and once
++    // more if it changed meanwhile (making the swapchain clears the event's flag)
 +    int w = 0, h = 0;
 +    if (SDL_GetWindowSizeInPixels(windowData->window, &w, &h) && w > 0 && h > 0) {
 +        windowData->swapchainCreateWidth = w;
 +        windowData->swapchainCreateHeight = h;
 +    }
- #endif
++    Uint32 result = VULKAN_INTERNAL_CreateSwapchain(renderer, windowData);
++    int now_w = w, now_h = h;
++    if (result == 1 && SDL_GetWindowSizeInPixels(windowData->window, &now_w, &now_h) && (now_w != w || now_h != h)) {
++        windowData->needsSwapchainRecreate = true;
++    }
++    return result;
++#else
      return VULKAN_INTERNAL_CreateSwapchain(renderer, windowData);
++#endif
  }
+ 
+ static bool VULKAN_WaitForSwapchain(
