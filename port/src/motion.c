@@ -771,12 +771,18 @@ static int ground_by_table(const Turning *t, int x, int y, double to[2])
 
 /* The game has several tables, for some heights each, and goes from one to another at once. On the way from frame to frame
  * the ground would jump then. So the camera says where it is, if that is where the table has it */
+#ifdef RENDERER_GLES                        /* without the table the card has less to do for each dot */
+#define GROUND_BY_CAMERA 1
+#else
+#define GROUND_BY_CAMERA 0
+#endif
+
 static int is_plain_ground(void)
 {
     double m[3][3], by_table[2];
     int x, y, i, k;
 
-    if (!settings.smooth_motion || !now->in_stage || !ground_from(now->view, m))
+    if ((!settings.smooth_motion && !GROUND_BY_CAMERA) || !now->in_stage || !ground_from(now->view, m))
         return 0;
     for (y = 20; y < screen_height; y += 60)
         for (x = 40; x < screen_width; x += 120) {

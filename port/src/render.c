@@ -2155,7 +2155,7 @@ int render_save(const char *path)
     SDL_WaitForGPUFences(gpu, true, &done, 1);
     SDL_ReleaseGPUFence(gpu, done);
     s = SDL_CreateSurfaceFrom(output_width, output_height, SDL_PIXELFORMAT_XBGR8888, SDL_MapGPUTransferBuffer(gpu, b, false), output_width * 4);
-    if (s)
+    if (s && path)
         ok = SDL_SaveBMP(s, path);
     SDL_DestroySurface(s);
     SDL_UnmapGPUTransferBuffer(gpu, b);
