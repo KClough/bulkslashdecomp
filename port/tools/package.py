@@ -124,6 +124,8 @@ def android_sources():
         run("cmake", "-DSDL_FOLDER=" + fresh, "-P", os.path.join(ROOT, "port", "sdl_patch.cmake"))
         with open(os.path.join(fresh, "bulkslash-changes"), "w") as f:
             f.write(with_them)
+        # what Gradle compiled from the SDL before doesn't go with this one: the build would stop
+        shutil.rmtree(os.path.join(ROOT, "port", "android", "app", ".cxx"), ignore_errors=True)
         os.rename(fresh, source)
     tools = os.path.join(folder, "libadrenotools")
     if not os.path.isdir(tools):
