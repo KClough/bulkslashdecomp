@@ -7,6 +7,7 @@
 #include <math.h>
 #include "main.h"
 #include "input.h"
+#include "touch.h"
 #include "../gen/addresses.h"
 
 /* in the player; a whole turn is 0x10000 */
@@ -50,6 +51,12 @@ void mouse_moved(const SDL_Event *e)
     }
 }
 
+void mouse_drag(float x, float y)
+{
+    moved_x += x;
+    moved_y += y;
+}
+
 /* What the speed is to be, so that the angle grows by what is left. each: how far a speed of 1 turns in a frame;
  * quick: how much of it in one frame; NOT_OURS: a key turns */
 enum { NOT_OURS = 0x10000 };
@@ -88,10 +95,10 @@ u16 mouse_buttons(int playing, u16 others)
     static int last, was_playing;
     static u16 pressed;
     const u32 player = playing ? stage_place(PLAYER) : 0;
-    const float each = (float)settings.mouse_speed * 1.4f;
+    const float each = settings.mouse ? (float)settings.mouse_speed * 1.4f : 7;
     int speed;
 
-    if (!playing || !settings.mouse || playing != was_playing || r16s(player + TRANSFORMING)) {
+    if (!playing || (!settings.mouse && !touch_steers()) || playing != was_playing || r16s(player + TRANSFORMING)) {
         forget();
         was_playing = playing;
         pressed = 0;

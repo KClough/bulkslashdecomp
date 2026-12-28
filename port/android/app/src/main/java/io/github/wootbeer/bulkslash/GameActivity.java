@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Bundle;
@@ -228,6 +229,11 @@ public class GameActivity extends SDLActivity {
 
     private void hideBars() {
         if (mFullscreenModeActive) {
+            /* A thumb on the stick that goes over the edge isn't Android's Back */
+            DisplayMetrics screen = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+            getWindow().getDecorView().setSystemGestureExclusionRects(
+                    Collections.singletonList(new Rect(0, 0, screen.widthPixels, screen.heightPixels)));
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION

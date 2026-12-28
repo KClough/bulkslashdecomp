@@ -51,6 +51,10 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   ask for: the title took 100 to 300 ms for a picture until enough of them were measured. Other settings for the size keep the lines there are.
 - The chip's clock doesn't see all: Android and the driver add over 1 ms to each picture. `BESIDES` in pace.c allows for it. Without it
   the phone stayed at 120 Hz with 7.8 ms, and every few pictures one was shown for two turns.
+- **Controls on the screen** (`touch.c`, F1 > Touch): a stick, eight buttons, and drawing over the rest of the screen steers through
+  mouse.c. They are hidden while there is a pad; one that never says anything (some phones report such) doesn't count once
+  somebody touches the screen. Their size, opacity, places, side, the stick's kind and the steering's speed can be set. render.c draws
+  them over the finished picture, beside it too. SDL doesn't make mouse events of fingers: the menu takes them itself.
 - F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.
 - A driver is only used by a new process: "Restart to use this driver", or "Restart the game" while one waits, ends the app, and
   `AgainActivity` starts it again.
@@ -255,7 +259,7 @@ In the pilot build, `--hash N` prints a sum of the game's variables every N fram
 - [x] Windows, 64 bits. Under Wine all seven stages, pictures, sound, films and saves are the same as on Linux, byte for
       byte. Not tried yet: a real Windows with a real graphics card and pad
 - [ ] Steam Deck
-- [ ] Android: builds; to be tried on a device. Buttons on the screen
+- [ ] Android: tried on one device (Adreno 740). To be tried: the controls on the screen, a phone with Mali
 - [x] The modern features above, and a settings menu. Not tried yet: a real graphics card's speed, monitors over 60 Hz
 - [x] Choosing keys, mouse and pad buttons; rumble. Tried with a made-up pad, not with a real one
 

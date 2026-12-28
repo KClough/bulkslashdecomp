@@ -2,6 +2,7 @@
  * the left stick is always the direction keys too. */
 #include "main.h"
 #include "input.h"
+#include "touch.h"
 #include "../gen/addresses.h"
 
 enum { UP = 0x1000, DOWN = 0x2000, LEFT = 0x4000, RIGHT = 0x8000, START = 0x0800, A = 0x0400, B = 0x0100, C = 0x0200,
@@ -192,7 +193,7 @@ u16 input_buttons(int playing)
     const bool *keys = SDL_GetKeyboardState(&count);
     const SDL_MouseButtonFlags mouse = SDL_GetMouseFocus() ? SDL_GetMouseState(NULL, NULL) : 0;
     const int modern = settings.control_style && settings.right_stick != 2;     /* the Twin-Stick has its own */
-    u16 all = 0, by_key = 0;
+    u16 all = touch_buttons(playing), by_key = 0;
 
     state = playing;
     for (i = 0; i < BUTTONS; i++)

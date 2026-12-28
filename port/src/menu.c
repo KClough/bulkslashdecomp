@@ -3,9 +3,10 @@
 #include "main.h"
 #include "input.h"
 #include "phone.h"
+#include "touch.h"
 
-const Settings as_on_the_saturn = { .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+const Settings as_on_the_saturn = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
                           .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
@@ -27,23 +28,32 @@ static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
 enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS,
 #if PHONE
-       ON_PHONE,
+       ON_PHONE, ON_TOUCH,
 #endif
        MAIN, PAGES, NOWHERE };
-enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN };         /* a phone's picture always fills the screen */
+enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN, 
+#if PHONE
+       FINGERS = ON_TOUCH };
+#else
+       FINGERS = NOWHERE };
+#endif         /* a phone's picture always fills the screen */
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
+static const char *const touches[] = { "Automatic", "Always", "Off" };
+static const char *const touch_sticks[] = { "Floating", "Fixed" };
+static const char *const touch_sides[] = { "Left", "Right" };
+static const char *const touch_sizes[] = { "Small", "Normal", "Large", "Largest" };
 static const char *const styles[] = { "Original", "Modern" };
 static const char *const weapons[] = { "Found ones", "Flame", "Laser", "Napalm" };
 static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
 static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "VOLUME", "CONTROLS", "BUTTONS", "CHEATS",
 #if PHONE
-    "ANDROID",
+    "ANDROID", "TOUCH",
 #endif
     "SETTINGS" };
 static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons", "Cheats",
 #if PHONE
-    "Android",
+    "Android", "Touch",
 #endif
 };
 static const char *const link_helps[] = {
@@ -51,7 +61,7 @@ static const char *const link_helps[] = {
     "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
     "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad", "Energy, time, weapons",
 #if PHONE
-    "Graphics driver, another disc",
+    "Graphics driver, another disc", "Buttons on the screen: size, place, steering",
 #endif
 };
 typedef struct {
@@ -105,6 +115,30 @@ static const Line lines[] = {
     { SOUND, "Deep bass", "bass", "Explosions and music", &settings.bass, 0, 2, strengths },
     { SOUND, "Clear sound", "clear", "Finer than the Saturn's chip", &settings.clear, 0, 1, off_on },
     { SOUND, "Night mode", "night", "Loud things are quieter, quiet things louder", &settings.night, 0, 1, off_on },
+    { FINGERS, "Touch controls", "touch", "Automatic: hidden while a controller is connected", &settings.touch, 0, 2, touches },
+    { FINGERS, "Touch size", "touch_size", "Of the buttons on the screen", &settings.touch_size, 0, 3, touch_sizes },
+    { FINGERS, "Touch opacity", "touch_opacity", "Less: you see more of the game through them", &settings.touch_opacity, 1, 10, NULL },
+    { FINGERS, "Steering speed", "touch_steering", "Draw a finger over the screen to turn or aim. 0: off", &settings.touch_steering, 0, 10, NULL },
+    { FINGERS, "Stick", "touch_stick", "Floating: it is where your thumb comes down", &settings.touch_stick, 0, 1, touch_sticks },
+    { FINGERS, "Stick side", "touch_swapped", "Right: the buttons are at the left", &settings.touch_swapped, 0, 1, touch_sides },
+    { NOWHERE, "", "touch_fire_x", "", &settings.touch_moved[0][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_fire_y", "", &settings.touch_moved[0][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_jump_x", "", &settings.touch_moved[1][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_jump_y", "", &settings.touch_moved[1][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_form_x", "", &settings.touch_moved[2][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_form_y", "", &settings.touch_moved[2][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_navi_x", "", &settings.touch_moved[3][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_navi_y", "", &settings.touch_moved[3][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_l_x", "", &settings.touch_moved[4][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_l_y", "", &settings.touch_moved[4][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_r_x", "", &settings.touch_moved[5][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_r_y", "", &settings.touch_moved[5][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_pause_x", "", &settings.touch_moved[6][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_pause_y", "", &settings.touch_moved[6][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_menu_x", "", &settings.touch_moved[7][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_menu_y", "", &settings.touch_moved[7][1], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_stick_x", "", &settings.touch_moved[8][0], -4000, 4000, NULL },
+    { NOWHERE, "", "touch_stick_y", "", &settings.touch_moved[8][1], -4000, 4000, NULL },
     { CONTROLS, "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
     { CONTROLS, "Control style", "control_style", "Modern: left and right turn the plane, L and R slide it", &settings.control_style, 0, 1, styles },
     { CONTROLS, "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
@@ -217,6 +251,10 @@ static int rows(void)
         return BUTTONS + 3;                 /* and the first ones again, and those for modern pads */
     for (i = 0; i < LINES; i++)
         n += lines[i].page == page;
+#if PHONE
+    if (page == ON_TOUCH)
+        n += 2;                             /* moves the buttons, and puts them back */
+#endif
     return n;
 }
 
@@ -413,6 +451,21 @@ void settings_write_window(void)
 
 int menu_shown(void) { return shown; }
 
+#if PHONE
+static int moving;                          /* the player puts the buttons on the screen elsewhere */
+#else
+enum { moving = 0 };
+#endif
+
+int menu_shows_touch(void)
+{
+#if PHONE
+    if (shown && page == ON_TOUCH)
+        return moving ? 2 : 1;
+#endif
+    return 0;
+}
+
 int menu_quits(void) { return quits; }
 
 int menu_restarts(void)
@@ -425,6 +478,7 @@ int menu_restarts(void)
 
 void menu_open(void)
 {
+    touch_let_go();
     shown = 1;
     page = MAIN;
     line = asking = sure = 0;
@@ -446,6 +500,13 @@ static void preset(const Settings *s)
     settings.effects_volume = was.effects_volume;
     settings.voice_volume = was.voice_volume;
     settings.night = was.night;
+    settings.touch = was.touch;
+    settings.touch_size = was.touch_size;
+    settings.touch_opacity = was.touch_opacity;
+    settings.touch_steering = was.touch_steering;
+    settings.touch_stick = was.touch_stick;
+    settings.touch_swapped = was.touch_swapped;
+    SDL_memcpy(settings.touch_moved, was.touch_moved, sizeof was.touch_moved);
     settings.rumble = was.rumble;
     settings.right_stick = was.right_stick;
     settings.control_style = was.control_style;
@@ -495,6 +556,21 @@ static void back(void)
 static void press(void)
 {
 #if PHONE
+    if (page == ON_TOUCH && line == rows() - 3) {
+        moving = 1;
+        return;
+    }
+    if (page == ON_TOUCH && line == rows() - 2) {
+        if (sure == line) {
+            SDL_zeroa(settings.touch_moved);
+            settings.touch_size = as_on_the_saturn.touch_size;
+            settings.touch_opacity = as_on_the_saturn.touch_opacity;
+            settings.touch_steering = as_on_the_saturn.touch_steering;
+            settings.touch_stick = settings.touch_swapped = 0;
+        }
+        sure = sure == line ? 0 : line;
+        return;
+    }
     if (page == ON_PHONE && line < rows() - 1) {
         press_phone();
         if (quits)
@@ -575,6 +651,10 @@ static int answer(const SDL_Event *e)
 {
     int pad, code;
 
+    if (e->type == SDL_EVENT_FINGER_DOWN) {
+        asking = 0;
+        return 1;
+    }
     if (e->type == SDL_EVENT_QUIT)
         return 0;
     if (e->type == SDL_EVENT_KEY_DOWN && (e->key.scancode == SDL_SCANCODE_ESCAPE || e->key.scancode == SDL_SCANCODE_F1)) {
@@ -593,6 +673,41 @@ static int answer(const SDL_Event *e)
     return 1;
 }
 
+static int fingered;                /* a finger was the last to do something here */
+
+/* A finger chooses the line under it, may still go to another one, and presses it when it goes up; outside of the menu: back.
+ * What it asks for: 0: nothing, 1: press, 2: the side of the <, 3: back */
+static int finger(const SDL_Event *e)
+{
+    static SDL_FingerID id;
+    static int began;                       /* 1: in the menu, 2: outside of it */
+    int on, was;
+    float x, y;
+
+    fingered = 1;
+    touch_at(e, &x, &y);
+    if (e->type == SDL_EVENT_FINGER_DOWN && !began)
+        id = e->tfinger.fingerID;
+    else if (!began || id != e->tfinger.fingerID)
+        return 0;
+    if (e->type == SDL_EVENT_FINGER_CANCELED) {
+        began = 0;
+        return 0;
+    }
+    on = point(x, y);
+    x = (x - place_x) / place_size;
+    y = (y - place_y) / place_size;
+    if (e->type == SDL_EVENT_FINGER_DOWN)
+        began = x >= LEFT && x < RIGHT && y >= top_of() && y < top_of() + height_of() ? 1 : 2;
+    if (e->type != SDL_EVENT_FINGER_UP)
+        return 0;
+    was = began;
+    began = 0;
+    if (was == 2)
+        return on ? 0 : 3;
+    return !on ? 0 : setting(line) && x < 236 ? (x > 180 ? 2 : 0) : 1;
+}
+
 int menu_event(const SDL_Event *e)
 {
     const int count = rows();
@@ -600,8 +715,23 @@ int menu_event(const SDL_Event *e)
 
     if (shown && asking)
         return answer(e);
+#if PHONE
+    if (shown && moving) {
+        if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
+            e->type == SDL_EVENT_FINGER_CANCELED)
+            moving = !touch_place(e);
+        else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_KEY_DOWN)
+            moving = 0;
+        else
+            return 0;
+        if (!moving)
+            settings_write();
+        return 1;
+    }
+#endif
     if (e->type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode k = e->key.scancode;
+        fingered = 0;
         open = k == SDL_SCANCODE_F1 && !e->key.repeat;
         up = k == SDL_SCANCODE_UP;
         down = k == SDL_SCANCODE_DOWN;
@@ -614,6 +744,7 @@ int menu_event(const SDL_Event *e)
             return 0;                               /* full screen */
     } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         const int b = e->gbutton.button;
+        fingered = 0;
         open = b == SDL_GAMEPAD_BUTTON_BACK;
         up = b == SDL_GAMEPAD_BUTTON_DPAD_UP;
         down = b == SDL_GAMEPAD_BUTTON_DPAD_DOWN;
@@ -631,12 +762,21 @@ int menu_event(const SDL_Event *e)
         if (e->type == SDL_EVENT_MOUSE_MOTION)
             return 1;
         no = e->button.button == SDL_BUTTON_RIGHT;
+        fingered = 0;
         if (on && e->button.button == SDL_BUTTON_LEFT) {
             if (setting(line) && (x - place_x) / place_size < 236 && (x - place_x) / place_size > 180)
                 left = 1;                           /* the side of the < */
             else
                 yes = 1;
         }
+    } else if (shown && (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
+                         e->type == SDL_EVENT_FINGER_CANCELED)) {
+        const int asks = finger(e);
+        if (!asks)
+            return 1;
+        yes = asks == 1;
+        left = asks == 2;
+        no = asks == 3;
     } else
         return 0;
     if (!shown) {
@@ -773,6 +913,8 @@ static void draw_row(int row)
 #if PHONE
     else if (page == ON_PHONE)
         write(36, y, here, phone_row(row));
+    else if (page == ON_TOUCH && row >= rows() - 3)
+        write(36, y, here, row == rows() - 3 ? "Move the buttons..." : sure == row ? "Default: press again" : "Default");
 #endif
     else if (page == ON_PAD && row == BUTTONS)
         write(36, y, here, "Default");
@@ -806,6 +948,15 @@ SDL_Surface *menu_picture(void)
     need_pen();
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
 #if PHONE
+    if (moving) {
+        SDL_SetRenderDrawColor(pen, 0, 0, 0, 96);
+        SDL_RenderClear(pen);
+        fill(56, 96, 208, 36, 8, 16, 48, 236);
+        write(64, 104, 1, "Drag them where you want");
+        write(64, 118, 0, "Tap here when done");
+        SDL_RenderPresent(pen);
+        return picture;
+    }
     {
         char text[80];
         if (phone_test(text, sizeof text)) {
@@ -850,6 +1001,8 @@ SDL_Surface *menu_picture(void)
 #if PHONE
     else if (page == ON_PHONE)
         help = phone_help(line);
+    else if (page == ON_TOUCH && line >= rows() - 3)
+        help = line == rows() - 3 ? "Each one, and the stick" : "Places, size, opacity and steering as at first";
 #endif
     else if (page == ON_PAD)
         help = line < BUTTONS ? button_helps[line] : line == BUTTONS + 1 ?
@@ -858,7 +1011,8 @@ SDL_Surface *menu_picture(void)
         help = setting(line)->help;
     fill(LEFT + 8, top + high - 40, RIGHT - LEFT - 16, 1, 60, 84, 140, 255);
     write_two(32, top + high - 35, help);
-    write(32, top + high - 13, 0, PHONE ? (page == MAIN ? "Bottom: open  Right: close" : page == ON_PAD ? "Bottom: set  Right: back" :
+    write(32, top + high - 13, 0, fingered ? (page == MAIN ? "Tap: open     Outside: close" : page == ON_PAD ?
+        "Tap: set      Outside: back" : "Tap: change   Outside: back") : PHONE ? (page == MAIN ? "Bottom: open  Right: close" : page == ON_PAD ? "Bottom: set  Right: back" :
         page == CHEATS + 1 ? "Bottom: choose  Right: back" : "< >: change  Right: back") : page == MAIN ? "Enter: open     Esc: close" : page == ON_PAD ?
         "Enter: set  Del: none  Esc: back" : "< >: change      Esc: back");
     SDL_RenderPresent(pen);

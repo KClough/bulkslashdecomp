@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "main.h"
 #include "phone.h"
+#include "touch.h"
 #include "game.h"
 #include "shaders.h"
 
@@ -27,7 +28,7 @@ static SDL_GPUDevice *gpu;
 static SDL_Window *window;
 static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_pipeline[2],
     /* 1: with what the effects need, 2: and motion blur */
-     *fit_pipeline, *menu_pipeline, *copy_pipeline,
+     *fit_pipeline, *menu_pipeline, *copy_pipeline, *touch_pipeline,
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
 #if PHONE                                   /* with the edges drawn anew: the others are the lean ones */
 static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2], *sky_pipeline;
@@ -217,6 +218,32 @@ static SDL_GPUGraphicsPipeline *screen_wide(SDL_GPUShader *f, SDL_GPUTextureForm
 /* ---- getting ready ---- */
 
 static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s);
+static void send_picture(SDL_GPUCommandBuffer *commands, SDL_Surface *s, SDL_GPUTexture **to);
+
+/* The controls on the screen: their pictures are made when they are first needed */
+static SDL_GPUTexture *touch_pictures[TOUCH_IMAGES];
+
+static int get_touch(SDL_GPUCommandBuffer *commands, TouchPart *parts)
+{
+    static int version;
+    const int n = touch_pipeline ? touch_parts(parts) : 0;
+    int i;
+
+    if (n && version != touch_version()) {
+        version = touch_version();
+        for (i = 0; i < TOUCH_IMAGES; i++) {
+            SDL_ReleaseGPUTexture(gpu, touch_pictures[i]);
+            touch_pictures[i] = NULL;
+        }
+    }
+    for (i = 0; i < n; i++)
+        if (!touch_pictures[parts[i].image]) {
+            SDL_Surface *s = check(touch_image(parts[i].image, parts[i].size), "Not enough memory");
+            send_picture(commands, s, &touch_pictures[parts[i].image]);
+            SDL_DestroySurface(s);
+        }
+    return n;
+}
 
 static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, SDL_GPUTexture *what, SDL_Rect r)
 {
@@ -224,6 +251,9 @@ static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, SD
     SDL_GPUTextureSamplerBinding from = { what, sampler };
     SDL_GPUViewport v = { (float)r.x, (float)r.y, (float)r.w, (float)r.h, 0, 1 };
     SDL_GPURenderPass *pass;
+    TouchPart parts[TOUCH_PARTS];
+    const int count = get_touch(commands, parts);
+    int i;
 
     SDL_zero(to);
     to.texture = screen;
@@ -234,6 +264,15 @@ static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, SD
     SDL_SetGPUViewport(pass, &v);
     SDL_BindGPUFragmentSamplers(pass, 0, &from, 1);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (count)
+        SDL_BindGPUGraphicsPipeline(pass, touch_pipeline);
+    for (i = 0; i < count; i++) {
+        const SDL_GPUViewport place_of_it = { (float)parts[i].x, (float)parts[i].y, (float)parts[i].size, (float)parts[i].size, 0, 1 };
+        from.texture = touch_pictures[parts[i].image];
+        SDL_SetGPUViewport(pass, &place_of_it);
+        SDL_BindGPUFragmentSamplers(pass, 0, &from, 1);
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    }
     SDL_EndGPURenderPass(pass);
 }
 
@@ -560,6 +599,9 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     if (window)
         copy_pipeline = check(screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 0, 1),
                               "The graphics card can't draw this");
+    if (window)
+        touch_pipeline = check(screen_wide(SHADER(copy_frag, 1, 1, 0, 0), SDL_GetGPUSwapchainTextureFormat(gpu, window), 1, 1),
+                               "The graphics card can't draw this");
     SDL_SetAtomicInt(&may_show, 1);
     for (i = 0; i <= count; i++) {
         workers[i] = SDL_CreateThread(i < count ? work : try_all, "shaders", NULL);
@@ -1775,7 +1817,10 @@ static void finish(SDL_GPUCommandBuffer *commands)
     }
 }
 
-static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s)
+static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s) { send_picture(commands, s, &menu_texture); }
+
+/* It makes the texture, if there is none yet */
+static void send_picture(SDL_GPUCommandBuffer *commands, SDL_Surface *s, SDL_GPUTexture **where)
 {
     SDL_GPUTransferBufferCreateInfo t;
     SDL_GPUTransferBuffer *b;
@@ -1785,7 +1830,7 @@ static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s)
     Uint8 *p;
     int y;
 
-    if (!menu_texture) {
+    if (!*where) {
         SDL_GPUTextureCreateInfo info;
         SDL_zero(info);
         info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -1794,7 +1839,7 @@ static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s)
         info.width = (Uint32)s->w;
         info.height = (Uint32)s->h;
         info.layer_count_or_depth = info.num_levels = 1;
-        menu_texture = check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
+        *where = check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
     }
     SDL_zero(t);
     SDL_zero(from);
@@ -1807,7 +1852,7 @@ static void send_menu(SDL_GPUCommandBuffer *commands, SDL_Surface *s)
         memcpy(p + y * s->w * 4, (const Uint8 *)s->pixels + y * s->pitch, (size_t)s->w * 4);
     SDL_UnmapGPUTransferBuffer(gpu, b);
     from.transfer_buffer = b;
-    to.texture = menu_texture;
+    to.texture = *where;
     to.w = (Uint32)s->w;
     to.h = (Uint32)s->h;
     to.d = 1;
@@ -2053,6 +2098,8 @@ int render_save(const char *path)
 
 void render_end(void)
 {
+    int i;
+
     if (!gpu)
         return;
     pace_end();
@@ -2070,6 +2117,8 @@ void render_end(void)
     }
 #endif
     SDL_WaitForGPUIdle(gpu);
+    for (i = 0; i < TOUCH_IMAGES; i++)
+        SDL_ReleaseGPUTexture(gpu, touch_pictures[i]);
     if (window)
         SDL_ReleaseWindowFromGPUDevice(gpu, window);
     SDL_DestroyGPUDevice(gpu);

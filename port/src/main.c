@@ -5,6 +5,7 @@
 #include "main.h"
 #include "phone.h"
 #include "input.h"
+#include "touch.h"
 #include "english.h"
 #include <SDL3/SDL_main.h>
 #ifdef _WIN32
@@ -160,6 +161,8 @@ void events(void)
 
     while (SDL_PollEvent(&e)) {
         input_event(&e);
+        if (!starting && touch_event(&e))
+            continue;
         if (!starting && menu_event(&e))
             continue;
         mouse_moved(&e);
@@ -890,6 +893,7 @@ int main(int count, char **args)
         high = 240 * scale;
     }
     if (!no_window) {
+        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");       /* touch.c and the menu take the fingers themselves */
         SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
         window = SDL_CreateWindow("Bulk Slash   F1: settings", wide, high, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                   (PHONE ? SDL_WINDOW_FULLSCREEN : 0));
@@ -908,6 +912,7 @@ int main(int count, char **args)
     disc_read_ahead();
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
+    touch_begin(window);
     if (setjmp(out) != 1) {                                 /* 2: again */
         if (started)
             forget_all();

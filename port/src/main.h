@@ -34,6 +34,11 @@ typedef struct {
     int echo, bass;                 /* 0 to 2 each: off, light, strong */
     int clear;                      /* finer steps between samples than the chip has */
     int night;                      /* quiet things louder, loud ones quieter */
+    int touch, touch_size, touch_opacity;           /* touch.c: automatic, always, off; 0 to 3; 1 to 10 */
+    int touch_steering;             /* 0: drawing a finger over the screen does nothing, 1 to 10: how far it turns */
+    int touch_stick;                /* 0: it is where the thumb comes down, 1: always at its place */
+    int touch_swapped;              /* the stick is at the right */
+    int touch_moved[9][2];          /* where the player put the buttons and the stick: thousandths of the height from their places */
     int rumble;                     /* 0 to 2: off, light, strong */
     int right_stick;                /* nothing, L and R, or the right one of Sega's Twin-Stick */
     int control_style;              /* 0: the game's own layouts, 1: as in newer games, see input.c */
@@ -62,6 +67,7 @@ void settings_help(void);
 void settings_set(const char *text);  /* lines of NAME VALUE */
 int menu_event(const SDL_Event *e); /* 1: it was for the menu */
 int menu_shown(void);
+int menu_shows_touch(void);         /* 1: the controls on the screen are to be seen beside it, 2: the player moves them */
 int menu_restarts(void);            /* 1, once: the player wants the game to start again */
 int menu_quits(void);               /* the same: to leave it */
 void menu_open(void);

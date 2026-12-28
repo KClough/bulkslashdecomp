@@ -28,6 +28,7 @@ int same_word(const char *a, const char *b);
 /* mouse.c */
 void mouse_capture(SDL_Window *w);
 void mouse_moved(const SDL_Event *e);
+void mouse_drag(float x, float y);                  /* a finger does the same */
 u16 mouse_buttons(int playing, u16 others);         /* others: what else is pressed */
 
 /* rumble.c */
