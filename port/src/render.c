@@ -245,14 +245,40 @@ static int get_touch(SDL_GPUCommandBuffer *commands, TouchPart *parts)
     return n;
 }
 
-static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, SDL_GPUTexture *what, SDL_Rect r)
+static int size_is_wrong;                   /* set_vsync() is to have the pictures made anew */
+
+/* When Android changes the window, the pictures may keep the size they had: it stretches them then. New ones get the right one */
+static void right_size(int w, int h)
+{
+    static int was_w, was_h, tries;
+    static Uint64 since;
+    int window_w = 0, window_h = 0;
+
+    SDL_GetWindowSizeInPixels(window, &window_w, &window_h);
+    if (w != was_w || h != was_h) {
+        log_line("pictures of %d x %d for a window of %d x %d", w, h, window_w, window_h);
+        was_w = w;
+        was_h = h;
+        tries = 0;
+        since = SDL_GetTicks();
+    }
+    if (w == window_w && h == window_h)
+        since = SDL_GetTicks();
+    else if (PHONE && SDL_GetTicks() - since > 500 && tries < 3) {
+        tries++;
+        since = SDL_GetTicks();
+        size_is_wrong = 1;
+    }
+}
+
+static void to_screen(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *screen, Uint32 w, Uint32 h, SDL_GPUTexture *what, SDL_Rect r)
 {
     SDL_GPUColorTargetInfo to;
     SDL_GPUTextureSamplerBinding from = { what, sampler };
     SDL_GPUViewport v = { (float)r.x, (float)r.y, (float)r.w, (float)r.h, 0, 1 };
     SDL_GPURenderPass *pass;
     TouchPart parts[TOUCH_PARTS];
-    const int count = get_touch(commands, parts);
+    const int count = (right_size((int)w, (int)h), touch_screen((int)w, (int)h), get_touch(commands, parts));
     int i;
 
     SDL_zero(to);
@@ -529,7 +555,7 @@ static void show_loading(float done)
         const float size = SDL_min((float)w / 320, (float)h / 240);
         const SDL_Rect r = { (int)((float)w - 320 * size) / 2, (int)((float)h - 240 * size) / 2, (int)(320 * size), (int)(240 * size) };
         send_menu(commands, menu_loading(done));
-        to_screen(commands, screen, menu_texture, r);
+        to_screen(commands, screen, w, h, menu_texture, r);
     }
     SDL_SubmitGPUCommandBuffer(commands);
 }
@@ -1955,7 +1981,7 @@ void render_stay(void)
         return;
     perf_add(TIME_WAIT, from);
     if (screen)
-        to_screen(commands, screen, output, picture_in((int)w, (int)h));
+        to_screen(commands, screen, w, h, output, picture_in((int)w, (int)h));
     hand_over(commands, 0, NULL);
 }
 
@@ -1975,8 +2001,9 @@ static void set_vsync(void)
     static int asked = 1;
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
 
-    if (!window || settings.vsync == asked)
+    if (!window || (settings.vsync == asked && !size_is_wrong))
         return;
+    size_is_wrong = 0;
     asked = settings.vsync;
     if (!asked && SDL_WindowSupportsGPUPresentMode(gpu, window, SDL_GPU_PRESENTMODE_MAILBOX))
         mode = SDL_GPU_PRESENTMODE_MAILBOX;
@@ -2046,7 +2073,7 @@ void render_frame(float to_now)
         commands = own;
     }
     if (screen)
-        to_screen(commands, screen, output, r);
+        to_screen(commands, screen, w, h, output, r);
     from = SDL_GetTicksNS();
     hand_over(commands, given, done);
     perf_add(TIME_HAND, from);

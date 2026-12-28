@@ -53,6 +53,8 @@ else()
     target_link_libraries(bulkslash PRIVATE SDL3::SDL3)
 endif()
 if(WIN32)
+    enable_language(RC)
+    target_sources(bulkslash PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bulkslash.rc)      # the icon: tools/icon.py
     # no console window; the game's routines call each other deeper than Windows' 1 MB of stack may allow
     set_target_properties(bulkslash PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)

@@ -25,7 +25,7 @@ typedef struct { float x, y, size; } Place;
 typedef struct { SDL_FingerID id; int on, what; float x, y; } Finger;
 static Finger fingers[FINGERS];
 static SDL_Window *window;
-static Place spots[KINDS + 1];              /* in the window's dots; the last is the stick's when nobody touches it */
+static Place spots[KINDS + 1];              /* in the screen's dots; the last is the stick's when nobody touches it */
 #define rest spots[STICK]
 static float stick_x, stick_y;              /* its middle while one does */
 static float width, height;
@@ -54,9 +54,10 @@ static float scale_of(void)
 static void lay_out(void)
 {
     static int size_before = -1, opacity_before = -1;
+    static float height_before;
     const float density = SDL_GetWindowPixelDensity(window);
     const float swap = settings.touch_swapped ? -1 : 1;
-    float each, left = 0, right = 0;
+    float each, left = 0, right = 0, up = 0;
     SDL_Rect safe;
     int w = 0, h = 0, i;
 
@@ -64,18 +65,21 @@ static void lay_out(void)
     if (SDL_GetWindowSafeArea(window, &safe)) {     /* not under the camera */
         left = SDL_max((float)safe.x * density, 0);
         right = SDL_max((float)w - (float)(safe.x + safe.w) * density, 0);
+        up = SDL_clamp((float)h - (float)(safe.y + safe.h) * density - (float)h * 0.03f, 0, (float)h * 0.12f);     /* nor under Android's bar */
     }
-    if (height != (float)h || size_before != settings.touch_size || opacity_before != settings.touch_opacity)
+    left *= width / (float)SDL_max(w, 1);
+    right *= width / (float)SDL_max(w, 1);
+    up *= height / (float)SDL_max(h, 1);
+    if (height_before != height || size_before != settings.touch_size || opacity_before != settings.touch_opacity)
         version++;
-    width = (float)w;
-    height = (float)h;
+    height_before = height;
     size_before = settings.touch_size;
     opacity_before = settings.touch_opacity;
     each = height / 100 * scale_of();
     for (i = 0; i <= STICK; i++) {
         const float way = i == MENU || i == PAUSE ? 1 : swap, x = places[i].x * way;        /* the radar is at the other side */
         spots[i].x = x < 0 ? width - right + x * each : left + x * each;
-        spots[i].y = places[i].y < 0 ? height + places[i].y * each : places[i].y * each;
+        spots[i].y = places[i].y < 0 ? height - up + places[i].y * each : places[i].y * each;
         spots[i].size = SDL_roundf(places[i].size * each);
         spots[i].x = SDL_clamp(spots[i].x + (float)settings.touch_moved[i][0] * way * height / 1000, spots[i].size / 2, width - spots[i].size / 2);
         spots[i].y = SDL_clamp(spots[i].y + (float)settings.touch_moved[i][1] * height / 1000, spots[i].size / 2, height - spots[i].size / 2);
@@ -175,14 +179,18 @@ static void move(Finger *f, float x, float y)
     }
 }
 
-/* Where a finger is, in the window's dots */
+/* How large the picture is that Android shows. For a while that can be another size than the window's */
+void touch_screen(int w, int h)
+{
+    width = (float)w;
+    height = (float)h;
+}
+
+/* Where a finger is, in the dots of that */
 void touch_at(const SDL_Event *e, float *x, float *y)
 {
-    int w = 0, h = 0;
-
-    SDL_GetWindowSizeInPixels(window, &w, &h);
-    *x = e->tfinger.x * (float)w;
-    *y = e->tfinger.y * (float)h;
+    *x = e->tfinger.x * width;
+    *y = e->tfinger.y * height;
 }
 
 /* 1: it was a finger, and not for the menu */
@@ -315,7 +323,7 @@ int touch_steers(void) { return state && (held(STEER) || (steered && SDL_GetTick
 
 int touch_version(void) { return version; }
 
-/* The parts to draw, in the window's dots. An image: the kind, the state, held or not */
+/* The parts to draw, in the screen's dots. An image: the kind, the state, held or not */
 int touch_parts(TouchPart *parts)
 {
     int i, n = 0;
