@@ -32,7 +32,9 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
 #if MOBILE                                   /* with the edges drawn anew: the others are the lean ones */
 static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2], *sky_pipeline;
 static SDL_GPUGraphicsPipeline *screen_bare[2], *screen_one[2];     /* for the tiles with no scroll screen, and with one: see panels_where() */
-static SDL_GPUGraphicsPipeline *dots_pipeline, *edges_pipeline, *screen_kept[2], *sprites_pipeline, *quad_kept[3];    /* the same in steps, for stages: see layers_dots() */
+static SDL_GPUGraphicsPipeline *dots_pipeline, *edges_pipeline, *screen_kept[2], *kept_bare[2], *kept_one[2], *sprites_pipeline, *quad_kept[3];    /* the same in steps, for stages: see layers_dots() */
+static SDL_GPUGraphicsPipeline *places_pipeline;
+static SDL_GPUTexture *places;              /* a small copy of targets[2], for the ambient occlusion */
 static SDL_GPUTexture *panels[3], *grounds[3];      /* the layers' dots, their kinds, their edges */
 static SDL_GPUTexture *sprites[3];          /* the same of VDP1's pictures */
 static int panels_old;
@@ -62,6 +64,7 @@ static int vertex_count, vertex_room, buffer_room;
 static Batch *batches;
 static int batch_count, batch_room;
 
+#define PLACES SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT     /* as formats[2] */
 static const SDL_GPUTextureFormat formats[4] = { SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
     SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
     SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT };
@@ -338,6 +341,9 @@ static const Job effect_jobs[] = {
     SCREEN(fit_pipeline, fit_frag, 1, 0, 1, output_format, 1),
 #endif
     SCREEN(corners_pipeline, corners_frag, 1, 0, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 1),
+#if MOBILE
+    SCREEN(places_pipeline, copy_frag, 1, 0, 0, PLACES, 1),
+#endif
     SCREEN(shine_pipeline, glow_frag, 1, 0, 1, GLOW, 1),
 #if MOBILE
     SCREEN(screen_bare[0], vdp2_bare_frag, 2, 3, 2, output_format, 1),
@@ -357,6 +363,10 @@ static const Job anew_jobs[] = {
     QUADS(quad_kept[0], 2, 0, 3), QUADS(quad_kept[1], 3, 0, 3), QUADS(quad_kept[2], 4, 0, 3),
     SCREEN(screen_kept[0], vdp2_kept_frag, 8, 3, 2, output_format, 1),
     SCREEN(screen_kept[1], vdp2_kept_frag, 8, 3, 2, output_format, 3),
+    SCREEN(kept_bare[0], vdp2_kept_bare_frag, 8, 3, 2, output_format, 1),
+    SCREEN(kept_bare[1], vdp2_kept_bare_frag, 8, 3, 2, output_format, 3),
+    SCREEN(kept_one[0], vdp2_kept_one_frag, 8, 3, 2, output_format, 1),
+    SCREEN(kept_one[1], vdp2_kept_one_frag, 8, 3, 2, output_format, 3),
 };
 #endif
 enum { JOBS = SDL_arraysize(jobs), WORKERS = 6 };
@@ -502,12 +512,13 @@ static void look(void)
 
     have.effects = there(&effects_pipeline);
     have.blur = there(&blur_pipeline);
-    have.corners = there(&corners_pipeline);
+    have.corners = there(&corners_pipeline) && there(&places_pipeline);
     have.glow = there(&shine_pipeline);
     have.anew = there(&quad_anew[0]) && there(&quad_anew[1]) && there(&quad_anew[2]) && there(&screen_anew[0]) &&
                 there(&screen_anew[1]);
     have.kept = have.anew && there(&dots_pipeline) && there(&edges_pipeline) && there(&screen_kept[0]) && there(&screen_kept[1]) &&
-                there(&sprites_pipeline) && there(&quad_kept[0]) && there(&quad_kept[1]) && there(&quad_kept[2]);
+                there(&sprites_pipeline) && there(&quad_kept[0]) && there(&quad_kept[1]) && there(&quad_kept[2]) &&
+                there(&kept_bare[0]) && there(&kept_bare[1]) && there(&kept_one[0]) && there(&kept_one[1]);
     have.tiles = there(&screen_bare[0]) && there(&screen_bare[1]) && there(&screen_one[0]) && there(&screen_one[1]);
     if (SDL_GetAtomicInt(&later_works))
         return;
@@ -692,7 +703,7 @@ static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int
 }
 
 /* All that is as large as what is drawn */
-enum { PICTURES = 14 };
+enum { PICTURES = 14 + MOBILE };
 typedef struct { SDL_GPUTexture *all[PICTURES]; int x, y; } Pictures;
 /* Another size: one is made per picture shown, since all at once can take 30 ms. Not on a thread: SDL doesn't expect that */
 static Pictures made;
@@ -702,10 +713,14 @@ static int make_one(Pictures *p, int i)
 {
     const int y = SDL_min(p->y, 540), x = p->x * y / p->y;
 
+#if MOBILE
+    if (i == 14)                            /* far fewer waits for the memory than with the large one */
+        return try_picture(&p->all[i], PLACES, x / 2, y / 2);
+#endif
     if (i < 9)
         return try_picture(&p->all[i], i < 4 ? formats[i] : output_format, p->x, p->y);
     if (i == 9)
-        return try_picture(&p->all[i], SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, MOBILE ? x * 2 / 3 : x, MOBILE ? y * 2 / 3 : y);   /* soft shadows: fewer do */
+        return try_picture(&p->all[i], SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, MOBILE ? x / 2 : x, MOBILE ? y / 2 : y);   /* soft shadows: fewer do */
     return try_picture(&p->all[i], GLOW, x / (i < 12 ? 2 : 8), y / (i < 12 ? 2 : 8));
 }
 
@@ -713,7 +728,11 @@ static int make_one(Pictures *p, int i)
 static void take(Pictures *p)
 {
     SDL_GPUTexture **const to[PICTURES] = { &targets[0], &targets[1], &targets[2], &targets[3], &drawn, &scene, &world, &effects, &blurred,
-                                            &corners, &near_glow[0], &near_glow[1], &wide_glow[0], &wide_glow[1] };
+                                            &corners, &near_glow[0], &near_glow[1], &wide_glow[0], &wide_glow[1],
+#if MOBILE
+                                            &places,
+#endif
+    };
     int i;
 
     for (i = 0; i < PICTURES; i++) {
@@ -1308,7 +1327,8 @@ static int can_keep(const View *v)
         (r16u(REGISTERS + 0x22) & 31) || r16u(REGISTERS + 0x9A))
         return 0;
     if ((r16u(REGISTERS + 0x20) >> 4 & 1) &&
-        (stage_number < 0 || !settings.calm_ground || which == 3 || (which != 1 && v->turning[0].at[26] == 0) ||
+        (stage_number < 0 || !settings.calm_ground || which == 3 ||
+         (which != 1 && v->turning[0].at[26] == 0 && (r16u(REGISTERS + 0xB4) & 13) != 1) ||
          (which != 0 && r16u(REGISTERS + 0xB4) >> 8 & 1)))
         return 0;
     for (i = 0; i < 4; i++) {               /* how large a step is, across and down: whole ones */
@@ -1325,6 +1345,8 @@ static int turned(const Turning *t, int number, double x, double y, double to[2]
     const float *a = t->at;
     int i;
 
+    if (!number && a[26] == 0)              /* by the game's table: where it cuts, and without smooth motion */
+        return ground_by_table(t, x, y, to) > 0;
     if (!number) {
         const double below = a[6] * x + a[7] * y + a[8];
         to[0] = (a[0] * x + a[1] * y + a[2]) / below;
@@ -1565,16 +1587,16 @@ static int cell_empty(int n, u32 x, u32 y)
 }
 
 /* Marks the tiles with panels, a bit for each scroll screen; 0: this picture isn't as it expects, the whole shader is needed everywhere */
-static int panels_where(const View *v)
+static int panels_where(const View *v, int kept)
 {
     const int on = r16u(REGISTERS + 0x20), which = r16u(REGISTERS + 0xB0) & 3;
     const float dot_x = (float)width / v->size[0], dot_y = (float)height / v->size[1];
     const float move_x = v->sides[0] * v->sides[1], move_y = v->sides[2] * v->sides[1];
     int n, x, y, i, k, s;
 
-    if (stage_number < 0 || settings.smooth_textures == 2 || v->size[0] - 2 * v->sides[0] != 320 || v->size[1] - 2 * v->sides[2] != 224 ||
+    if (stage_number < 0 || (settings.smooth_textures == 2 && !kept) || v->size[0] - 2 * v->sides[0] != 320 || v->size[1] - 2 * v->sides[2] != 224 ||
         width > TILES_X * TILE || height > TILES_Y * TILE || (r16u(REGISTERS + 0x22) & 31) || r16u(REGISTERS + 0x9A) || !(on & 16) || which == 3 ||
-        (which != 1 && v->turning[0].at[26] == 0) || (which != 0 && (r16u(REGISTERS + 0xB4) >> 8 & 1)))
+        (which != 0 && (r16u(REGISTERS + 0xB4) >> 8 & 1)))
         return 0;
     SDL_zeroa(panel_tiles);
     for (n = 0; n < 4; n++) {
@@ -1652,20 +1674,20 @@ static int panel_rects(int with, SDL_Rect *to)
 }
 
 /* The picture tile by tile, each kind with the shortest shader that can draw it; 0: nothing is drawn yet, the whole one has to */
-static int draw_tiles(SDL_GPUCommandBuffer *commands, SDL_GPURenderPass *pass, const View *v, int more)
+static int draw_tiles(SDL_GPUCommandBuffer *commands, SDL_GPURenderPass *pass, const View *v, int more, int kept)
 {
     static SDL_Rect rects[6][MOST_RECTS];
     View one = *v;
     int with, i, counts[6];
 
-    if (!panels_where(v))
+    if (!panels_where(v, kept))
         return 0;
     for (with = 0; with < 6; with++)
         if ((counts[with] = panel_rects(with, rects[with])) < 0)
             return 0;
     for (with = 5; with >= 0; with--) {     /* the whole one is bound already */
         if (with < 5 && counts[with]) {
-            SDL_BindGPUGraphicsPipeline(pass, with ? screen_one[more] : screen_bare[more]);
+            SDL_BindGPUGraphicsPipeline(pass, kept ? (with ? kept_one[more] : kept_bare[more]) : with ? screen_one[more] : screen_bare[more]);
             one.options[0] = (Uint32)SDL_max(with - 1, 0);
             SDL_PushGPUFragmentUniformData(commands, 0, &one, sizeof one);
         }
@@ -1784,7 +1806,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     SDL_BindGPUFragmentSamplers(pass, 0, from, kept ? 8 : 2);
     bind_memory(pass, kept ? 8 : 2);
 #if MOBILE
-    if (kept || !have.tiles || !draw_tiles(commands, pass, &frame, more != 0))
+    if (!have.tiles || !draw_tiles(commands, pass, &frame, more != 0, kept))
 #endif
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
@@ -2022,8 +2044,14 @@ static SDL_GPUTexture *with_effects(SDL_GPUCommandBuffer *commands)
     s.extra[1] = (float)fmod((stage_time + part) / 30.0, 1000);
     s.extra[3] = more == 2 ? 0 : 1;
     SDL_memcpy(s.sky, sky_off, sizeof sky_off);
-    if (corners_on())
+    if (corners_on()) {
+#if MOBILE
+        pass_over(commands, places_pipeline, places, 1, &targets[2], 1, NULL, 0);
+        pass_over(commands, corners_pipeline, corners, 1, &places, 1, &s, sizeof s);
+#else
         pass_over(commands, corners_pipeline, corners, 1, &targets[2], 1, &s, sizeof s);
+#endif
+    }
     if (glow_on()) {
         glow(commands, scene, near_glow, SDL_min(height, 540) / 2, 0.035f);
         glow(commands, near_glow[0], wide_glow, SDL_min(height, 540) / 8, 0.16f);

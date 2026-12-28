@@ -738,7 +738,7 @@ static int ground_from(const Matrix view, double m[3][3])
 }
 
 /* The same by the game's table, as VDP2 does it; 0: nothing is there, -1: this can't tell */
-static int ground_by_table(const Turning *t, int x, int y, double to[2])
+int ground_by_table(const Turning *t, double x, double y, double to[2])
 {
     const float *a = t->at;
     const u32 how = r16u(0x05F800B4u) & 255u;

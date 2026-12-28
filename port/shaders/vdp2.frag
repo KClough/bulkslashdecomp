@@ -508,7 +508,6 @@ vec2 turned(uint number, vec2 p, out bool gone)
         gone = below <= 0.0;
         return vec2(dot(vec3(T(0u), T(1u), T(2u)), at), dot(vec3(T(3u), T(4u), T(5u)), at)) / max(below, 1e-6);
     }
-#if !defined(KEPT) && !defined(BARE) && !defined(ONE)     /* the sky has none */
     if ((coefficients & 1u) != 0u) {
         bool words = (coefficients & 2u) != 0u, in_colors = (reg(0x0Eu) & 0x8000u) != 0u;
         uint base = (reg(0xB6u) >> (number * 8u) & 7u) * (words ? 0x20000u : 0x40000u);
@@ -536,7 +535,6 @@ vec2 turned(uint number, vec2 p, out bool gone)
         else if (what == 2u) ky = v;
         else xp = v * 256.0;
     }
-#endif
     return vec2(kx * (xs + step_x * p.x) + xp, ky * (ys + step_y * p.x) + yp);
 }
 
