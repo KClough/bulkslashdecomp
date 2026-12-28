@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include "main.h"
 #include "port.h"
+#include "state.h"
 #include "../gen/addresses.h"
 #include "../gen/stages.h"
 
@@ -117,16 +118,21 @@ u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 plac
 
 void motion_commands(void) { memset(command_notes, 0, noted * sizeof *command_notes), noted = 0; }
 
+static void more_things(Frame *f, int count)
+{
+    if (count <= f->room)
+        return;
+    f->room = SDL_max(count, f->room * 2 + 1024);
+    f->things = realloc(f->things, (size_t)f->room * sizeof *f->things);
+    if (!f->things)
+        fail("Not enough memory");
+}
+
 static Thing *new_thing(const Note *n)
 {
     Thing *t;
 
-    if (now->count == now->room) {
-        now->room = now->room * 2 + 1024;
-        now->things = realloc(now->things, (size_t)now->room * sizeof *now->things);
-        if (!now->things)
-            fail("Not enough memory");
-    }
+    more_things(now, now->count + 1);
     t = &now->things[now->count++];
     memset(t, 0, sizeof *t);
     t->site = n->site;
@@ -479,9 +485,10 @@ static u32 tables(void) { return 0x05E00000u + ((((r16u(0x05F800BCu) & 7u) << 16
 
 /* The game moves the sky by whole dots of a screen of 320, and shows it where it was a frame ago. Where the camera really
  * looks is known: the sky stays with the horizon then */
+static float higher;                        /* the stage's own place for it above the horizon */
+
 static void read_sky(void)
 {
-    static float higher;                    /* the stage's own place for it above the horizon */
     const double flat = hypot(now->view[2][0], now->view[2][2]);
     float y;
 
@@ -506,6 +513,7 @@ static void read_sky(void)
 
 static void view_shown(Matrix to, float part);
 static int sky_there;
+static float sky_row;                       /* where the horizon was last */
 
 static int sky_shown(Turning *t, float part)
 {
@@ -528,7 +536,6 @@ static int sky_shown(Turning *t, float part)
  * 0: there is no such sky */
 int sky_seen(const Turning *t, float part, float *middle, float *horizon)
 {
-    static float row;
     Matrix view;
     double flat;
 
@@ -537,9 +544,9 @@ int sky_seen(const Turning *t, float part, float *middle, float *horizon)
     view_shown(view, part);
     flat = hypot(view[2][0], view[2][2]);
     if (flat > 0.25)                        /* straight down or up it can't be told: it is where it was */
-        row = (float)(screen_height / 2 - screen_width / 2 * 1.7320508 * view[2][1] / flat) + t->at[20];
+        sky_row = (float)(screen_height / 2 - screen_width / 2 * 1.7320508 * view[2][1] / flat) + t->at[20];
     *middle = (float)(screen_width / 2) + t->at[19];
-    *horizon = row;
+    *horizon = sky_row;
     return 1;
 }
 
@@ -688,6 +695,31 @@ void motion_forget(void)
     tree_age = 0;
     memset(calls, 0, sizeof calls);
     motion_commands();
+}
+
+/* The table is made anew for each frame */
+void motion_state(void)
+{
+    int i, second = now == &frames[1];
+
+    KEEP(second);
+    if (state_loads()) {
+        now = &frames[second];
+        before = &frames[!second];
+    }
+    for (i = 0; i < 2; i++) {
+        Frame *f = &frames[i];
+        KEEP(f->count), KEEP(f->view), KEEP(f->in_stage), KEEP(f->plain_ground), KEEP(f->turning), KEEP(f->sky);
+        if (state_loads())
+            more_things(f, f->count);
+        state_keep(f->things, (size_t)f->count * sizeof *f->things);
+    }
+    KEEP(cut), KEEP(note), KEEP(calls), KEEP(tree_calls), KEEP(tree), KEEP(tree_age);
+    if (state_loads())
+        motion_commands();
+    KEEP(noted);
+    state_keep(command_notes, noted * sizeof *command_notes);
+    KEEP(eased), KEEP(higher), KEEP(sky_there), KEEP(sky_row);
 }
 
 void motion_next(void)

@@ -5,6 +5,7 @@
  * Only things that stand still are shown. */
 #include <math.h>
 #include "main.h"
+#include "state.h"
 #include "../gen/stages.h"
 
 enum { SQUARE = 512, OBJECTS_MADE = 112, SITE = DRAW_SITES + 1, MODELS = 0x06094000, RAM = 0x06000000, LOW_RAM = 0x00200000,
@@ -36,8 +37,10 @@ typedef struct {
 typedef struct { u8 state, count, near; Part parts[PARTS]; } Look;       /* near: frames that the game could have made it in */
 static Look looks[MOST];
 static int looks_stage = -1;
+static int turn;                            /* whose turn it is to be made again */
 
 void far_forget(void) { looks_stage = -1; }
+void far_state(void) { KEEP(looks), KEEP(looks_stage), KEEP(turn); }
 
 static int stands(int kind)
 {
@@ -196,7 +199,6 @@ static void draw_all_far(void)
 {
     const int distance = stage_number < 0 ? 0 : r16s(stage_place(VIEW_DISTANCE)) * (1 + settings.far_objects);
     u32 list;
-    static int turn;                            /* whose turn it is to be made again */
     int i, count, x, z, wanted = AT_ONCE, again = AGAIN, next = 0;
 
     if (stage_number != looks_stage) {

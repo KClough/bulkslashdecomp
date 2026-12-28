@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Linux / Steam Deck: save states, in the settings.
+
 ### Fixed
 - The arrow to the next target often pointed the wrong way. Thanks to KClough.
 

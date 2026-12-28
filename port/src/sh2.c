@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include "port.h"
+#include "state.h"
 
 #define BACK 0x07E00000u        /* where a routine that is called from C returns to */
 
@@ -15,6 +16,12 @@ void sh2_forget(void)
     GBR = 0x060FFC00u;
     VBR = 0x06000000u;
     MACH = MACL = PR = T = S = Q = M = 0;
+}
+
+void sh2_state(void)
+{
+    KEEP(R), KEEP(GBR), KEEP(VBR), KEEP(MACH), KEEP(MACL), KEEP(PR);
+    KEEP(T), KEEP(S), KEEP(Q), KEEP(M);
 }
 
 /* Of the chip's own devices the libraries need the division unit and the copying */

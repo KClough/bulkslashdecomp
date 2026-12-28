@@ -2,6 +2,7 @@
  * screen stays as it was, for 320 dots. */
 #include <math.h>
 #include "main.h"
+#include "state.h"
 #include "../gen/stages.h"
 
 enum { SQUARE = 512, SQUARES = 16, PARTS = 128, REGISTERS = 0x05F80000 };
@@ -264,6 +265,12 @@ void objects_drawn(void) { now_hidden(); }
 enum { MAP_SITE = DRAW_SITES };
 
 static int ours;
+
+void wide_state(void)
+{
+    KEEP(stage_number), KEEP(extra), KEEP(extra_down), KEEP(zoom), KEEP(slide), KEEP(crossed);
+    KEEP(hidden_object), KEEP(hidden_hit), KEEP(wide_only), KEEP(ours);
+}
 
 void before_map(void) { ours = stage_number >= 0 && (more_to_see() || farther()); }
 int map_is_ours(void) { return ours; }

@@ -1,5 +1,6 @@
 /* The CD's files, as Sega's GFS shows them. A read is done as soon as it is asked for. */
 #include "port.h"
+#include "state.h"
 
 enum { SECTOR = 2048, HANDLES = 24 };
 
@@ -16,6 +17,8 @@ void gfs_forget(void)
     memset(handles, 0, sizeof handles);
     music_file = 0;
 }
+
+void gfs_state(void) { KEEP(handles), KEEP(music_file); }
 
 static int file_of(u32 gfs) { return gfs && gfs <= HANDLES ? handles[gfs - 1].file - 1 : -1; }
 

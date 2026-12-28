@@ -45,4 +45,5 @@ keystore.properties
 # what the game writes when run from here
 /data/
 *.bup
+*.state
 *.log

@@ -4,6 +4,7 @@
 #include "main.h"
 #include "input.h"
 #include "touch.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 /* in the player; a whole turn is 0x10000 */
@@ -20,6 +21,13 @@ static void forget(void)
     memset(&yaw, 0, sizeof yaw);
     memset(&pitch, 0, sizeof pitch);
     moved_x = moved_y = 0;
+}
+
+/* How far to turn is the player's, not the state's */
+void mouse_state(void)
+{
+    if (state_loads())
+        forget();
 }
 
 /* The pointer belongs to the window while one plays, and is free in menus and in the pause */

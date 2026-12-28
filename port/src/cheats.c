@@ -1,5 +1,6 @@
 /* Cheats: after each frame of a stage some of the game's own variables are set. The game's demos stay as they are. */
 #include "main.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 enum { WEAPON_WANTED = 0x98, WEAPON = 0x9A, WEAPON_ENERGY = 0xA0, DESTROYED = 0xF2, FULL = 0x1000, FULL_WEAPON = 1920 };
@@ -13,6 +14,8 @@ void cheats_forget(void)
     time_before = 0;
     SDL_zeroa(made);
 }
+
+void cheats_state(void) { KEEP(time_before), KEEP(made); }
 
 static void strong_shots(void)
 {

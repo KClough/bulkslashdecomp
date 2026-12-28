@@ -7,6 +7,7 @@
 #include "main.h"
 #include "phone.h"
 #include "touch.h"
+#include "state.h"
 #include "game.h"
 #include "shaders.h"
 
@@ -2121,8 +2122,8 @@ void render_frame(float to_now)
         perf_picture(width, height);
 }
 
-/* The last picture as a .bmp */
-int render_save(const char *path)
+/* The last picture, for to_do */
+static int read_output(int (*to_do)(SDL_Surface *s, void *with), void *with)
 {
     SDL_GPUTransferBufferCreateInfo t;
     SDL_GPUTransferBuffer *b;
@@ -2156,10 +2157,51 @@ int render_save(const char *path)
     SDL_ReleaseGPUFence(gpu, done);
     s = SDL_CreateSurfaceFrom(output_width, output_height, SDL_PIXELFORMAT_XBGR8888, SDL_MapGPUTransferBuffer(gpu, b, false), output_width * 4);
     if (s)
-        ok = SDL_SaveBMP(s, path);
+        ok = to_do(s, with);
     SDL_DestroySurface(s);
     SDL_UnmapGPUTransferBuffer(gpu, b);
     SDL_ReleaseGPUTransferBuffer(gpu, b);
+    return ok;
+}
+
+/* as a .bmp */
+static int save_bmp(SDL_Surface *s, void *path) { return SDL_SaveBMP(s, path); }
+int render_save(const char *path) { return read_output(save_bmp, (void *)(uintptr_t)path); }
+
+/* Each dot is the middle of all that it stands for */
+typedef struct { u32 *to; int most_wide, most_high, wide, high; } Small;
+static int make_small(SDL_Surface *s, void *with)
+{
+    Small *m = with;
+    int x, y, i, k, c;
+
+    m->wide = m->most_wide;
+    m->high = SDL_max(s->h * m->most_wide / s->w, 1);
+    if (m->high > m->most_high) {
+        m->high = m->most_high;
+        m->wide = SDL_max(s->w * m->most_high / s->h, 1);
+    }
+    for (y = 0; y < m->high; y++)
+        for (x = 0; x < m->wide; x++) {
+            const int left = x * s->w / m->wide, right = SDL_max((x + 1) * s->w / m->wide, left + 1);
+            const int top = y * s->h / m->high, bottom = SDL_max((y + 1) * s->h / m->high, top + 1);
+            u32 sum[3] = { 0 }, count = 0;
+            for (i = top; i < bottom; i += 2)
+                for (k = left; k < right; k += 2, count++)
+                    for (c = 0; c < 3; c++)
+                        sum[c] += ((const Uint8 *)s->pixels)[i * s->pitch + k * 4 + c];
+            m->to[y * m->wide + x] = 0xFF000000u | sum[2] / count << 16 | sum[1] / count << 8 | sum[0] / count;
+        }
+    return 1;
+}
+
+int render_picture(u32 *to, int most_wide, int most_high, int *wide, int *high)
+{
+    Small m = { to, most_wide, most_high, 0, 0 };
+    const int ok = read_output(make_small, &m);
+
+    *wide = m.wide;
+    *high = m.high;
     return ok;
 }
 
@@ -2190,6 +2232,14 @@ void render_end(void)
         SDL_ReleaseWindowFromGPUDevice(gpu, window);
     SDL_DestroyGPUDevice(gpu);
     gpu = NULL;
+}
+
+/* Its copies of the game's memory are sent anew for each frame */
+void render_state(void)
+{
+    KEEP(stage_time);
+    if (state_loads())
+        fresh = 1;
 }
 
 void render_new(void)

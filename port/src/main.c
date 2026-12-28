@@ -1,5 +1,4 @@
 /* The program: finds the player's disc, opens the window, and starts the game's own main */
-#include <setjmp.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include "main.h"
@@ -7,6 +6,7 @@
 #include "input.h"
 #include "touch.h"
 #include "english.h"
+#include "state.h"
 #include <SDL3/SDL_main.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -27,13 +27,13 @@ static int no_window;
 static Uint64 next_frame;                   /* nanoseconds */
 static int shown, last = -1, hurry;         /* hurry: without waiting */
 static const char *script;                  /* FRAME:BUTTONS,... presses them for 4 frames, for tests */
-static jmp_buf out;
 
 #ifdef PILOT                                /* tests/pilot.c plays by itself */
 extern int pilot_stage, pilot_hit, pilot_every;
 extern const char *pilot_folder;
 static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
 static int hash_every, say_pictures, restart_at = -1;   /* --restart-at N: once, and the frames are counted from 0 again */
+static const char *states_script;           /* --states s1000:0,l1400:1,... saves and loads at those frames, one after the other */
 int say_rumble;
 int pilot_frame(void);
 u16 pilot_buttons(void);
@@ -86,8 +86,8 @@ void fail(const char *format, ...)
 
 const char *save_folder(void) { return folder ? folder : ""; }
 
-void quit_game(void) { longjmp(out, 1); }
-static void restart_game(void) { longjmp(out, 2); }
+void quit_game(void) { state_leave(LEFT_QUIT); }
+static void restart_game(void) { state_leave(LEFT_RESTART); }
 
 u32 host_call(u32 which, u32 a, u32 b, u32 c, u32 d)
 {
@@ -441,7 +441,26 @@ static void sound_end(void)
 
 static Uint64 game_from;                    /* since when the game itself works, without what it waited */
 
-void frame_shown(int blanks)
+#ifdef PILOT
+static void scripted_state(void)
+{
+    char *end;
+    const char *p = states_script;
+
+    if (!p || !*p || SDL_strtol(p + 1, &end, 10) != shown || *end != ':')
+        return;
+    state_ask(*p == 's', (int)SDL_strtol(end + 1, &end, 10));
+    states_script = *end ? end + 1 : end;
+}
+#endif
+
+#if defined _MSC_VER
+#define APART __declspec(noinline)
+#else
+#define APART __attribute__((noinline))
+#endif
+
+static APART void frame_begins(void)
 {
     if (game_from)
         perf_add(TIME_GAME, game_from);
@@ -451,7 +470,13 @@ void frame_shown(int blanks)
     cheats_frame();
     render_new();
     events();
-    menu();
+#ifdef PILOT
+    scripted_state();
+#endif
+}
+
+static APART void frame_goes_on(int blanks)
+{
 #ifdef PILOT
     if (halves_from && shown >= halves_from) {              /* each frame, and the picture half of the way to it */
         char path[1024];
@@ -515,6 +540,31 @@ void frame_shown(int blanks)
     game_from = SDL_GetTicksNS();
 }
 
+/* Here a state is saved, so what this routine itself knows is kept in it, and must mean the same in another process: no
+ * addresses of anything the system gave. That's why the rest is in routines apart */
+void frame_shown(int blanks)
+{
+    frame_begins();
+    for (menu(); state_point(); menu()) {
+#ifdef PILOT
+        printf("state: %s\n", state_said());
+#endif
+        menu_again();
+    }
+    frame_goes_on(blanks);
+}
+
+void main_state(void)
+{
+    KEEP(shown);
+    if (!state_loads())
+        return;
+    next_frame = SDL_GetTicksNS();
+    game_from = 0;
+    pace_rest(1);
+    perf_pause();
+}
+
 void wait_blank(void)
 {
     const Uint64 from = SDL_GetTicksNS();
@@ -576,6 +626,14 @@ static void forget_all(void)
     sh2_forget();
     memory_forget();
     load_main();
+}
+
+static void start_game(void)
+{
+    if (started)
+        forget_all();
+    started = 1;
+    call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 /* ---- which disc ---- */
@@ -853,6 +911,8 @@ int main(int count, char **args)
             say_rumble = 1;
         else if (!strcmp(a, "--restart-at"))
             restart_at = SDL_atoi(next), i++;
+        else if (!strcmp(a, "--states"))
+            states_script = next, i++;
         else if (!strcmp(a, "--hash"))
             hash_every = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-folder"))
@@ -934,12 +994,8 @@ int main(int count, char **args)
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
     touch_begin(window);
-    if (setjmp(out) != 1) {                                 /* 2: again */
-        if (started)
-            forget_all();
-        started = 1;
-        call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
-    }
+    while (state_run(start_game) == LEFT_RESTART)
+        ;
     sound_end();
     movie_forget();
     sound_close();
