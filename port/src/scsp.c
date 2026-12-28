@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "m68k.h"
 #include "scsp.h"
+#include "state.h"
 
 enum { VOICES = 32, CYCLES = 256 /* of the 68000 for each sample: 11.2896 MHz */ };
 enum { ATTACK, DECAY_1, DECAY_2, RELEASE };
@@ -528,6 +529,9 @@ void scsp_forget(void)
     chip->noise = 1;
     scsp_reset();
 }
+
+/* The second chip is effects.c's, and made anew there */
+void scsp_state(void) { KEEP(first), KEEP(gain); }
 
 void scsp_power(int on)
 {

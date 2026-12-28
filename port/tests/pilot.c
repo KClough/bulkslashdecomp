@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include "../src/main.h"
 #include "../src/game.h"
+#include "../src/state.h"
 #include "../gen/addresses.h"
 #include "../gen/pilot.h"
 
@@ -16,6 +17,7 @@ const char *pilot_folder = ".";
 static const StagePlaces *v;
 static int now = -1, frames, was_left, was_room, was_battle, was_result, bored;
 static u32 kinds[8];
+static int won;
 
 #define OBJ(n) (v->objects + (u32)(n) * OBJECT)
 
@@ -161,7 +163,6 @@ static void choose(void)
 /* After each picture; 1: this one is to be saved too */
 int pilot_frame(void)
 {
-    static int won;
     int i, in_stage;
 
     if (pilot_stage < 0)
@@ -238,4 +239,15 @@ u16 pilot_buttons(void)
         b |= 0x0100;
     b |= bit[(u32)(frames / 40) * 2654435761u >> 16 & 7];
     return b;
+}
+
+void pilot_state(void)
+{
+    int n = v ? (int)(v - stage_places) : -1;
+
+    KEEP(n), KEEP(now), KEEP(frames), KEEP(was_left), KEEP(was_room), KEEP(was_battle), KEEP(was_result), KEEP(bored), KEEP(won);
+    KEEP(kinds), KEEP(want_x), KEEP(want_y), KEEP(want_z), KEEP(wanted), KEEP(at_x), KEEP(at_y), KEEP(at_z), KEEP(at_room);
+    KEEP(turn), KEEP(stay);
+    if (state_loads())
+        v = n >= 0 ? &stage_places[n] : NULL;
 }

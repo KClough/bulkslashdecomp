@@ -1,6 +1,7 @@
 /* The pad shakes when the player is hit, near explosions, and with the heavier weapons. The game knows nothing of it:
  * its energy and the sounds it asks for are looked at. */
 #include "main.h"
+#include "state.h"
 #include "input.h"
 #include "../gen/addresses.h"
 
@@ -21,6 +22,13 @@ static struct { float low, high; Uint64 until; } going[8];     /* the strongest 
 static float low, high;             /* what was sent last */
 static Uint64 until;
 static int energy_before = -1;
+
+/* What it felt like is over; the energy of another moment is no hit */
+void rumble_state(void)
+{
+    if (state_loads())
+        energy_before = -1;
+}
 
 static void rumble(float l, float h, int milliseconds)
 {

@@ -5,6 +5,7 @@
 #include "between.h"
 #include "cinepak.h"
 #include "scsp.h"
+#include "state.h"
 
 enum { HEAD = 64, SOUND = -1, OPEN = 1, PLAYING = 4, OVER = 5 };
 
@@ -12,6 +13,7 @@ typedef struct {
     u32 at, size;
     s32 time;                               /* in parts of a second (scale); SOUND */
     u32 lasts;
+    int whole;                              /* a picture that needs none before it */
 } Part;
 
 static struct {
@@ -112,13 +114,13 @@ u32 CPK_SetErrFunc(u32 routine, u32 object) { (void)routine; (void)object; retur
 u32 CPK_VblIn(void) { return 0; }
 
 /* setup: work, its size, ... ; the header is kept in the work, where the game looks at it */
-u32 CPK_CreateStmMovie(u32 setup, u32 stream)
+static int open_film(int file, u32 head)
 {
     u32 data_at, i;
 
     close_film();
-    film.file = (int)stream - 1;
-    film.head = r32u(setup);
+    film.file = file;
+    film.head = head;
     if (!file_read(film.file, 0, at(film.head), HEAD) || memcmp(at(film.head), "FILM", 4) ||
         memcmp(at(film.head + 24), "cvid", 4))
         return 0;
@@ -140,6 +142,7 @@ u32 CPK_CreateStmMovie(u32 setup, u32 stream)
         q->size = be32(p + 4);
         q->time = be32(p + 8) == 0xFFFFFFFFu ? SOUND : (s32)(be32(p + 8) & 0x7FFFFFFF);
         q->lasts = be32(p + 12);
+        q->whole = q->time != SOUND && !(be32(p + 8) >> 31);
         if (q->time != SOUND)
             film.over = q->time + (s32)q->lasts;
     }
@@ -150,6 +153,8 @@ u32 CPK_CreateStmMovie(u32 setup, u32 stream)
     ahead.part = -1;
     return 1;
 }
+
+u32 CPK_CreateStmMovie(u32 setup, u32 stream) { return (u32)open_film((int)stream - 1, r32u(setup)); }
 
 u32 CPK_DestroyStmMovie(u32 movie) { (void)movie; close_film(); return 0; }
 u32 CPK_SetColor(u32 movie, u32 bits) { (void)movie; (void)bits; return 0; }
@@ -423,12 +428,65 @@ static int next_sound(void)
     if (film.next_sound == film.count)
         return 0;
     p = &film.parts[film.next_sound++];
+    film.sound_left = film.sound_size = 0;
     free(film.sound);
     film.sound = malloc(p->size + 1);
     if (!film.sound || !file_read(film.file, p->at, film.sound, p->size))
         return 0;
     film.sound_left = film.sound_size = (int)(film.stereo ? p->size / 2 : p->size);
     return film.sound_size > 0;
+}
+
+/* The two pictures a decoder has are what all of the film's until then made of them, since the last whole one */
+static void decode_until(Cinepak *c, int count)
+{
+    int i = count - 1;
+
+    while (i > 0 && !film.parts[i].whole)
+        i--;
+    for (i = SDL_max(i, 0); i < count; i++)
+        if (film.parts[i].time != SOUND && load(film.parts[i].at, film.parts[i].size))
+            cinepak_decode(c, film.data, film.parts[i].size);
+}
+
+/* Of a film only the places in it are kept. The rest is read from the disc again */
+void movie_state(void)
+{
+    struct { int file, state, next_picture, ready, next_sound, sound_left; u32 head, to, line; u64 clock; } is;
+
+    memset(&is, 0, sizeof is);
+    is.file = film.file, is.state = film.state, is.next_picture = film.next_picture, is.ready = film.ready;
+    is.next_sound = film.next_sound, is.sound_left = film.sound_left;
+    is.head = film.head, is.to = film.to, is.line = film.line, is.clock = film.clock;
+    KEEP(is);
+    if (!state_loads())
+        return;
+    close_film();
+    if (is.state >= OPEN) {
+        u8 head[HEAD];
+        int shown;
+        memcpy(head, at(is.head), HEAD);
+        if (!open_film(is.file, is.head))
+            fail("The disc image is damaged (a film)");
+        memcpy(at(is.head), head, HEAD);
+        film.state = is.state;
+        film.to = is.to, film.line = is.line;
+        film.next_picture = is.next_picture, film.ready = is.ready;
+        film.clock = is.clock;
+        shown = SDL_min(is.next_picture + is.ready, film.count);        /* so many parts were looked at */
+        decode_until(&film.picture, shown);
+        while (shown > 0 && (film.parts[shown - 1].time == SOUND || (shown > 1 && film.parts[shown - 1].time > now())))
+            shown--;                        /* the one that is seen now; movie_begin() goes on from there */
+        if (shown > 0 && ahead.works) {
+            ahead.number = shown - 1;
+            decode_until(&ahead.picture, ahead.number);
+        }
+        if (is.next_sound > 0) {
+            film.next_sound = is.next_sound - 1;
+            next_sound();
+            film.sound_left = SDL_min(is.sound_left, film.sound_size);
+        }
+    }
 }
 
 void movie_sound(s16 *to, int samples)

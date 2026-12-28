@@ -22,6 +22,7 @@ Available for Windows, Linux / Steam Deck and Android.
 - **Sound:** all effects at once, 5.1, 7.1 or headphones, echo, bass, clearer sound, separate volumes.
 - **Controls:** modern dual-stick or original layout, keyboard and mouse with mouse steering, rumble. Everything can be remapped.
 - **Android:** touch controls, and custom GPU drivers (like Turnip on Snapdragon).
+- **Save states:** six slots, at any point in the game.
 - **Cheats**, restart from the menu, an FPS counter.
 - Portable, no runtimes to install, and every setting works on the command line.
 

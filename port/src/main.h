@@ -73,6 +73,7 @@ int menu_shows_touch(void);         /* 1: the controls on the screen are to be s
 int menu_restarts(void);            /* 1, once: the player wants the game to start again */
 int menu_quits(void);               /* the same: to leave it */
 void menu_open(int by_finger);
+void menu_after_state(void);              /* after a save state was made, or one couldn't be loaded: says so */
 void menu_place(float x, float y, float size);      /* where its picture is in the window, and how large a dot of it */
 SDL_Surface *menu_picture(void);    /* 320 by 240 */
 SDL_Surface *menu_fps(int count);  /* the same, clear but for the number */

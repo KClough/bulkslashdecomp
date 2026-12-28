@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "game.h"
 #include "port.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 #ifdef _WIN32
@@ -21,10 +22,13 @@ void memory_init(void)
 {
     int i;
 
+    memory = state_memory(MEMORY_SIZE);
 #ifdef _WIN32
-    memory = VirtualAlloc(0, MEMORY_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!memory)
+        memory = VirtualAlloc(0, MEMORY_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 #else
-    memory = mmap(0, MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (!memory)
+        memory = mmap(0, MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (memory == MAP_FAILED)
         memory = 0;
 #endif
@@ -44,6 +48,16 @@ void memory_forget(void)
     guest_sp = STACK;
     overlay = 0;
     memory_init();
+}
+
+void base_state(void)
+{
+    int n = overlay ? (int)(overlay - programs) : 0;
+
+    KEEP(guest_sp);
+    KEEP(n);
+    if (state_loads())
+        overlay = n > 0 && n < program_count - 1 ? &programs[n] : 0;
 }
 
 void set_overlay(const char *file)

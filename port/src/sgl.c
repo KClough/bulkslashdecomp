@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "port.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 /* SGL's variables that are used here */
@@ -42,16 +43,22 @@ static int transfer_count;
 static float seen = 277;
 float seen_from(void) { return seen; }
 
-static Quad *new_quad(void)
+static void more_quads(int count)
 {
-    Quad *q;
-
-    if (quad_count == quad_room) {
-        quad_room = quad_room ? quad_room * 2 : 4096;
+    if (count > quad_room) {
+        quad_room = count > quad_room * 2 ? count : quad_room * 2;
         quads = realloc(quads, (size_t)quad_room * sizeof *quads);
         if (!quads)
             fail("Not enough memory");
     }
+}
+
+static Quad *new_quad(void)
+{
+    Quad *q;
+
+    if (quad_count == quad_room)
+        more_quads(quad_room ? quad_count + 1 : 4096);
     q = &quads[quad_count++];
     memset(q, 0, sizeof *q);
     q->window = (u8)view.window;
@@ -73,6 +80,16 @@ void sgl_forget(void)
     memset(windows, 0, sizeof windows);
     screen_width = 320;
     screen_height = 224;
+}
+
+void sgl_state(void)
+{
+    KEEP(view), KEEP(first_view), KEEP(windows), KEEP(screen_width), KEEP(screen_height);
+    KEEP(depth_before), KEEP(group), KEEP(seen), KEEP(transfers), KEEP(transfer_count);
+    KEEP(quad_count);
+    if (state_loads())
+        more_quads(quad_count);
+    state_keep(quads, (size_t)quad_count * sizeof *quads);
 }
 
 static void sort_by(Quad *q, int depth, u32 number)

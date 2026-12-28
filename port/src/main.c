@@ -1,5 +1,4 @@
 /* The program: finds the player's disc, opens the window, and starts the game's own main */
-#include <setjmp.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include "main.h"
@@ -7,6 +6,7 @@
 #include "input.h"
 #include "touch.h"
 #include "english.h"
+#include "state.h"
 #include <SDL3/SDL_main.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -27,20 +27,20 @@ static int no_window;
 static Uint64 next_frame;                   /* nanoseconds */
 static int shown, last = -1, hurry;         /* hurry: without waiting */
 static const char *script;                  /* FRAME:BUTTONS,... presses them for 4 frames, for tests */
-static jmp_buf out;
 
 #ifdef PILOT                                /* tests/pilot.c plays by itself */
 extern int pilot_stage, pilot_hit, pilot_every;
 extern const char *pilot_folder;
 static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
 static int hash_every, say_pictures, restart_at = -1;   /* --restart-at N: once, and the frames are counted from 0 again */
+static const char *states_script;           /* --states s1000:0,l1400:1,... saves and loads at those frames, one after the other */
 int say_rumble;
 int pilot_frame(void);
 u16 pilot_buttons(void);
 #endif
 
 static SDL_IOStream *log_file;
-static char other_text[1024];
+static char other_text[1024], fail_text[1024];
 static SDL_AtomicInt other_failed;
 static int started;                         /* the game's main has run */
 static int starting = 1;                    /* the game doesn't run yet */
@@ -59,6 +59,20 @@ void log_line(const char *format, ...)
     SDL_FlushIO(log_file);
 }
 
+static void fail_now(int number)
+{
+    (void)number;
+    fprintf(stderr, "bulkslash: %s\n", fail_text);
+    log_line("failed: %s", fail_text);
+    if (!no_window)
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", fail_text, window);
+#if PHONE
+    fflush(NULL);
+    _Exit(1);                               /* Android's own threads still draw: they would crash in exit() */
+#endif
+    exit(1);
+}
+
 void fail(const char *format, ...)
 {
     char text[1024];
@@ -73,21 +87,18 @@ void fail(const char *format, ...)
         for (;;)
             SDL_Delay(1000);
     }
-    fprintf(stderr, "bulkslash: %s\n", text);
-    log_line("failed: %s", text);
-    if (!no_window)
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", text, window);
-#if PHONE
-    fflush(NULL);
-    _Exit(1);                               /* Android's own threads still draw: they would crash in exit() */
-#endif
+    SDL_strlcpy(fail_text, text, sizeof fail_text);
+    state_host(fail_now, 0);
     exit(1);
 }
 
 const char *save_folder(void) { return folder ? folder : ""; }
 
-void quit_game(void) { longjmp(out, 1); }
-static void restart_game(void) { longjmp(out, 2); }
+void quit_game(void) { state_leave(LEFT_QUIT); }
+static void restart_game(void) { state_leave(LEFT_RESTART); }
+
+static u32 asked[4], answer;                /* of the saves: Android looks for files with Java */
+static void backup_work(int number) { answer = backup_call((u32)number, asked[0], asked[1], asked[2], asked[3]); }
 
 u32 host_call(u32 which, u32 a, u32 b, u32 c, u32 d)
 {
@@ -95,7 +106,9 @@ u32 host_call(u32 which, u32 a, u32 b, u32 c, u32 d)
         return 0;
     if (which == HOST_EXIT)
         quit_game();
-    return backup_call(which - HOST_BUP_INIT, a, b, c, d);
+    asked[0] = a, asked[1] = b, asked[2] = c, asked[3] = d;
+    state_host(backup_work, (int)(which - HOST_BUP_INIT));
+    return answer;
 }
 
 /* ---- the pad ---- */
@@ -441,7 +454,20 @@ static void sound_end(void)
 
 static Uint64 game_from;                    /* since when the game itself works, without what it waited */
 
-void frame_shown(int blanks)
+#ifdef PILOT
+static void scripted_state(void)
+{
+    char *end;
+    const char *p = states_script;
+
+    if (!p || !*p || SDL_strtol(p + 1, &end, 10) != shown || *end != ':')
+        return;
+    state_ask(*p == 's', (int)SDL_strtol(end + 1, &end, 10));
+    states_script = *end ? end + 1 : end;
+}
+#endif
+
+static void frame_begins(void)
 {
     if (game_from)
         perf_add(TIME_GAME, game_from);
@@ -451,7 +477,13 @@ void frame_shown(int blanks)
     cheats_frame();
     render_new();
     events();
-    menu();
+#ifdef PILOT
+    scripted_state();
+#endif
+}
+
+static void frame_goes_on(int blanks)
+{
 #ifdef PILOT
     if (halves_from && shown >= halves_from) {              /* each frame, and the picture half of the way to it */
         char path[1024];
@@ -515,10 +547,43 @@ void frame_shown(int blanks)
     game_from = SDL_GetTicksNS();
 }
 
-void wait_blank(void)
+static int frame_blanks;                    /* the game's frame takes so many of the Saturn's 60 pictures a second */
+
+static void frame_work(int number)
+{
+    (void)number;
+    frame_begins();
+    for (menu(); state_point(); menu()) {   /* after loading it is another frame */
+#ifdef PILOT
+        printf("state: %s\n", state_said());
+#endif
+        menu_after_state();
+    }
+    frame_goes_on(frame_blanks);
+}
+
+void frame_shown(int blanks)
+{
+    frame_blanks = blanks;
+    state_host(frame_work, 0);
+}
+
+void main_state(void)
+{
+    KEEP(shown), KEEP(frame_blanks);
+    if (!state_loads())
+        return;
+    next_frame = SDL_GetTicksNS();
+    game_from = 0;
+    pace_rest(1);
+    perf_pause();
+}
+
+static void blank_work(int number)
 {
     const Uint64 from = SDL_GetTicksNS();
 
+    (void)number;
     events();
     if (!hurry && movie_moves()) {          /* a film goes on between the game's own frames */
         movie_begin();
@@ -534,6 +599,8 @@ void wait_blank(void)
     }
     game_from += SDL_GetTicksNS() - from;
 }
+
+void wait_blank(void) { state_host(blank_work, 0); }
 
 static void load_main(void)
 {
@@ -576,6 +643,14 @@ static void forget_all(void)
     sh2_forget();
     memory_forget();
     load_main();
+}
+
+static void start_game(void)
+{
+    if (started)
+        forget_all();
+    started = 1;
+    call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 /* ---- which disc ---- */
@@ -853,6 +928,8 @@ int main(int count, char **args)
             say_rumble = 1;
         else if (!strcmp(a, "--restart-at"))
             restart_at = SDL_atoi(next), i++;
+        else if (!strcmp(a, "--states"))
+            states_script = next, i++;
         else if (!strcmp(a, "--hash"))
             hash_every = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-folder"))
@@ -934,12 +1011,8 @@ int main(int count, char **args)
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
     touch_begin(window);
-    if (setjmp(out) != 1) {                                 /* 2: again */
-        if (started)
-            forget_all();
-        started = 1;
-        call_at(A_main, 0, 0, 0, 0, 0, 0, 0, 0);
-    }
+    while (state_run(start_game) == LEFT_RESTART)
+        ;
     sound_end();
     movie_forget();
     sound_close();

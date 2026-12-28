@@ -8,6 +8,7 @@
 #include "input.h"
 #include "scsp.h"
 #include "room.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 enum { EFFECTS = 32, SECONDS = 8, MOST = 40, ALIKE = 4, BLOCK = 64 };
@@ -20,6 +21,7 @@ typedef struct {
 static Sample effects[EFFECTS];
 static int stale = 1, ready;            /* the sounds in the memory are others now; all are made */
 static Chip *snapshot, *second;
+static u32 sounds_sum;                  /* tells the sounds in the memory from others */
 static int making = -1, silent, wanted_first = -1;
 
 typedef struct {
@@ -80,6 +82,7 @@ static void take_snapshot(void)
     run_silently(SCSP_RATE / 2);
     snapshot = scsp_copy();
     copy(SNAPSHOT_RAM, SECOND_RAM, RAM_SIZE);
+    sounds_sum = SDL_crc32(0, at(SNAPSHOT_RAM), RAM_SIZE) | 1;
     scsp_use(NULL, 0);
     stale = ready = 0;
     making = -1;
@@ -150,6 +153,23 @@ int effects_are_ours(void) { return ready && wanted(); }
 /* Other sounds come into the memory, or all stop */
 void effects_forget(void) { stale = 1; ready = 0; wanted_first = -1; memset(sounds, 0, sizeof sounds); }
 void effects_stop(void) { memset(sounds, 0, sizeof sounds); }
+
+/* What the effects sound like isn't kept: it is much, and follows from the sounds in the memory. If those are the same ones,
+ * as after an earlier state of the same stage, all of it stays; else it is made anew, as at the start of a stage */
+void effects_state(void)
+{
+    u32 sum = stale ? 0 : sounds_sum;
+    int i;
+
+    KEEP(sum), KEEP(sounds);
+    if (!state_loads())
+        return;
+    if (stale || sum != sounds_sum)
+        effects_forget();
+    for (i = 0; i < MOST; i++)
+        if (sounds[i].volume > 0 && !effects[sounds[i].id].done)
+            sounds[i].volume = 0;
+}
 
 static Sound *start(int id)
 {

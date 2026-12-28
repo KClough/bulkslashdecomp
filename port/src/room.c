@@ -4,6 +4,7 @@
 #include "main.h"
 #include "scsp.h"
 #include "room.h"
+#include "state.h"
 #include "../gen/addresses.h"
 
 #define PI 3.14159265f
@@ -128,6 +129,13 @@ static const Place places[7] = {
 static float line[LINES][LINE], low[LINES], wall[2][FAR], wall_low[2];
 static u32 now_at;
 static int stage_of_echo = -1;
+
+/* The echo of the other moment is over; it begins anew */
+void room_state(void)
+{
+    if (state_loads())
+        stage_of_echo = -1;
+}
 
 int room_echoes(void) { return settings.echo && stage_number >= 0 && stage_number < 7 && stage_number != 3; }
 

@@ -6,6 +6,7 @@
 #include "main.h"
 #include "scsp.h"
 #include "room.h"
+#include "state.h"
 
 enum { SECTOR_FRAMES = 588 };
 
@@ -208,6 +209,14 @@ void sound_forget(void)
     effects_forget();
     scsp_forget();
     end = end_at_first;
+}
+
+void sound_state(void)
+{
+    KEEP(music_at), KEEP(music_end), KEEP(music), KEEP(music_left);
+    KEEP(work), KEEP(next_command), KEEP(volumes), KEEP(pcm), KEEP(end);
+    if (state_loads() && out)
+        SDL_ClearAudioStream(out);          /* what waits there is of the other moment */
 }
 
 static float part_of(int volume) { return (float)(volume * volume) / 100; }
