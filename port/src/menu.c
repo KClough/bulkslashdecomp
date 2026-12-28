@@ -449,6 +449,8 @@ void settings_read(void)
 #ifdef RENDERER_GLES
     settings.touch = 2;
     settings.far_view = settings.far_objects = 2;
+    settings.more_effects = settings.speakers = settings.clear = settings.smooth_mesh = settings.smooth_films = 1;
+    settings.film_motion = 2;           /* 60 is too much for it */
 #endif
     input_defaults();
     path_of(path, sizeof path);

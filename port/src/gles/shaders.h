@@ -113,8 +113,13 @@ static const char quad_frag[] =
 "    mixes = mixes || (table.y >> level & 1u) != 0u;\n"
 "    uint code = shadow ? 9u : (command.z & 8u) != 0u ? 10u : mixes ? ratio & 7u : 8u;\n"
 "#if OVER\n"                             /* half of it over what is there, all of it where nothing is */
-"    if (color_out.a > 0.0)\n"
+"    if (color_out.a > 0.0) {\n"
 "        color = (color + color_out.rgb) * 0.5;\n"
+"        if ((command.z & 8u) != 0u) {\n"     /* a mesh over a shape: that shape still hides what is behind it */
+"            color_out.rgb = color;\n"
+"            return;\n"
+"        }\n"
+"    }\n"
 "#endif\n"
 "    color_out = vec4(color, float(level << 4 | code) / 255.0);\n"
 "#endif\n"

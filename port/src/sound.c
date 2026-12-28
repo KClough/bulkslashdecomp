@@ -375,6 +375,7 @@ void sound_close(void)
     u32 head[11] = { 0x46464952, 0, 0x45564157, 0x20746D66, 16, 0x00020001, SCSP_RATE, SCSP_RATE * 4, 0x00100004, 0x61746164, 0 };
     int i;
 
+    effects_forget();
     if (out)
         SDL_DestroyAudioStream(out);
     out = NULL;

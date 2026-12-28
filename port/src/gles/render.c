@@ -685,7 +685,10 @@ static void draw_batches(Uint32 levels, Uint32 mix, int all)
                 const void *from = (const void *)((size_t)k * 6 * sizeof(Uint32));
                 glEnable(GL_BLEND);
                 glStencilFunc(GL_EQUAL, 1, 255);
+                if (vertices[k * 4].command[2] & 8)     /* a mesh: the shape there still hides what is behind it */
+                    glColorMask(1, 1, 1, 0);
                 glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, from);
+                glColorMask(1, 1, 1, 1);
                 glDisable(GL_BLEND);
                 glStencilFunc(GL_NOTEQUAL, 1, 255);
                 glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, from);
