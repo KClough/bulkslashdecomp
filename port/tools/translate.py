@@ -907,6 +907,8 @@ def plus(at, n):
 class Generator:
     def __init__(self):
         names, _, hardware = names_.load()
+        if os.environ.get('BULKSLASH_VERSION') == 'en':       # symbols.txt has the Japanese place; the patch's routine starts earlier
+            names['main'][0x06004CD0] = names['main'].pop(0x06004D10)
         self.programs = {n: names_.Program(n) for n in modules.FILES}
         names_.spread(self.programs, names)
         self.names = names

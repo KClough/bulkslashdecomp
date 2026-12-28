@@ -9,6 +9,7 @@ Unofficial, and not affiliated with the rights holders. **No game data is includ
 You need your own copy of the game to build or play this.
 
 Available for Windows, Linux / Steam Deck and Android.
+This branch adds the **New Nintendo 3DS**, with stereoscopic 3D: see [port/n3ds](port/n3ds/README.md).
 
 ## Features
 - The whole game, from title to ending, with its sound, films and saves.

@@ -1,7 +1,7 @@
 # Save states
 
 F1 (Back on a pad), Save states: six slots. A state is the whole game between two frames, in `data/slotN.state` (2 to 3.5 MB).
-Windows, Linux and Android. A program built with Visual C++ or for 32 bits doesn't have the page; nothing else is different there.
+Windows, Linux, Android and the New 3DS (there by `port/n3ds/src/state_n3ds.c`, with smaller, packed files). A program built with Visual C++ or for 32 bits doesn't have the page; nothing else is different there.
 
 ## How
 

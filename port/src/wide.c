@@ -7,6 +7,9 @@
 
 enum { SQUARE = 512, SQUARES = 16, PARTS = 128, REGISTERS = 0x05F80000 };
 
+#ifdef BULKSLASH_N3DS
+int as_the_saturn(void);            /* for tests */
+#endif
 int stage_number = -1;
 static int extra, extra_down;       /* dots on each side; above and below */
 static float zoom = 1;              /* so many times as much of the world, across and down */
@@ -82,7 +85,7 @@ static int crossing(void)
 {
     int row, screen, column;
 
-    if (extra_down) {                       /* the upper half goes up, the lower one down */
+    if (extra_down && !extra) {             /* the upper half goes up, the lower one down */
         for (screen = 0; screen < 2; screen++)
             for (column = 0; column < 40; column++)
                 if (cell(screen, column, 13) && cell(screen, column, 14))
@@ -132,6 +135,12 @@ void wide_frame(void)
         zoom = (float)(tan(settings.fov * 3.14159265 / 360) * 1.7320508);
     if (settings.fov == 60)
         zoom = 1;
+#ifdef BULKSLASH_N3DS                   /* the 3DS's 400 x 240 dots, one for each of the Saturn's */
+    if (stage >= 0 && !as_the_saturn()) {
+        extra = (400 - screen_width) / 2;
+        extra_down = (240 - screen_height) / 2;
+    }
+#else
     if (stage >= 0) {
         const float shape = picture_shape() / (4.0f / 3);
         if (shape > 1)
@@ -139,6 +148,7 @@ void wide_frame(void)
         else
             extra_down = (int)ceilf((float)screen_height * (1 / shape - 1) / 2);
     }
+#endif
     move_panels();
 }
 
@@ -241,7 +251,7 @@ u32 on_screen(u32 routine, int object, u32 place, u32 size)
     s32 wide;
 
     (void)routine;
-#ifdef PILOT
+#if defined(PILOT) && !defined(BULKSLASH_N3DS)       /* slow */
     if ((u32)first != library(routine, 2, place, size))
         printf("slCheckOnScreen: %08X is not %08X\n", (unsigned)first, (unsigned)library(routine, 2, place, size));
 #endif

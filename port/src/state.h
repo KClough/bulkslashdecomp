@@ -7,7 +7,9 @@
 /* The game's C stack is a part of its state, so it has a stack of its own at a place that never changes. For that state.c needs a
  * few lines of assembly for each system. Elsewhere (Visual C++, 32 bits) there are no states, and all else is as it was. */
 #ifndef STATES
-#if (defined __linux__ && (defined __aarch64__ || defined __x86_64__)) || (defined _WIN32 && defined __GNUC__ && defined __x86_64__)
+#ifdef __3DS__                          /* port/n3ds/src/state_n3ds.c */
+#define STATES 1
+#elif (defined __linux__ && (defined __aarch64__ || defined __x86_64__)) || (defined _WIN32 && defined __GNUC__ && defined __x86_64__)
 #define STATES 1
 #else
 #define STATES 0
@@ -63,7 +65,9 @@ void rumble_state(void);
 void room_state(void);
 void mouse_state(void);
 void render_state(void);
+#ifndef BULKSLASH_N3DS
 int render_picture(u32 *to, int most_wide, int most_high, int *wide, int *high);    /* the last picture, made small */
+#endif
 #ifdef PILOT
 void pilot_state(void);
 #endif

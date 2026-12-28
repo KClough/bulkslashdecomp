@@ -131,7 +131,7 @@ u32 backup_call(u32 which, u32 a, u32 b, u32 c, u32 d)
         if (n < 0)
             return n == -1 ? NOT_FOUND : BROKEN;
         memcpy(at(c), data + HEAD, (size_t)n);
-        if ((c & (MEMORY_SIZE - 1)) == LOAD_GAMES)      /* load_game() plays on with it */
+        if (!((c ^ LOAD_GAMES) & (MEMORY_SIZE - 1)))      /* load_game() plays on with it */
             old_memory = 0;
         return 0;
     case VERIFY:

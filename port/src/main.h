@@ -108,6 +108,7 @@ void pace_rest(int menu);
 float render_least(void);           /* how far the lines can go down: 1: not at all */
 int render_waits(void);             /* for the monitor, before the next picture is drawn */
 void render_stay(void);             /* the last picture for another turn of the monitor */
+#ifndef BULKSLASH_N3DS
 int render_start(void);             /* the graphics card; 0: there is none with Vulkan */
 int render_init(SDL_Window *window, int width, int height);      /* the size without a window */
 void render_frame(float part);      /* part: how far from the frame before to this one, 0 to 1 */
@@ -115,5 +116,6 @@ void render_again(int on);
 void render_new(void);              /* the game made its next frame */
 int render_save(const char *path);
 void render_end(void);
+#endif
 float picture_shape(void);          /* width / height that a stage's picture has */
 #endif

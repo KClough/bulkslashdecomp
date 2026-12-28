@@ -12,7 +12,7 @@
 enum { OBJECT = 240, HIT = 2, HIT_BY = 6, KIND = 8, STEP = 18, PLACE = 20, ROOT = 95, AFTER = 97, LIFE = 116, POINTS = 118,
     MATRIX_PLACE = 164, ONE = 0x10000 };
 
-int pilot_stage = -1, pilot_hit = 24, pilot_every = 0;
+int pilot_stage = -1, pilot_hit = 24, pilot_every = 0, pilot_navigator = -1;
 const char *pilot_folder = ".";
 static const StagePlaces *v;
 static int now = -1, frames, was_left, was_room, was_battle, was_result, bored;
@@ -173,6 +173,8 @@ int pilot_frame(void)
         for (i = 0; i < before; i++)
             w8u(A_stage_cleared + (u32)i, 1);
         w16s(A_stage, pilot_stage);
+        if (pilot_navigator >= 0)           /* else nobody flies with it: no face, voice, arrow */
+            w16s(A_navigator, pilot_navigator);
     }
     in_stage = overlay && !strncmp(overlay->name, "stage", 5);
     if (!in_stage) {

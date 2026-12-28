@@ -9,8 +9,12 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
+#elif !defined(BULKSLASH_N3DS)
 #include <sys/mman.h>
+#endif
+
+#ifdef BULKSLASH_N3DS
+u8 *plat_memory(void);                      /* cleared */
 #endif
 
 u8 *memory;
@@ -22,11 +26,14 @@ void memory_init(void)
 {
     int i;
 
+#if defined(BULKSLASH_N3DS)              /* port/n3ds */
+    memory = plat_memory();
+#elif defined(_WIN32)
     memory = state_memory(MEMORY_SIZE);
-#ifdef _WIN32
     if (!memory)
         memory = VirtualAlloc(0, MEMORY_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 #else
+    memory = state_memory(MEMORY_SIZE);
     if (!memory)
         memory = mmap(0, MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (memory == MAP_FAILED)
@@ -40,7 +47,9 @@ void memory_init(void)
 
 void memory_forget(void)
 {
-#ifdef _WIN32
+#if defined(BULKSLASH_N3DS)
+    ;
+#elif defined(_WIN32)
     VirtualFree(memory, 0, MEM_RELEASE);
 #else
     munmap(memory, MEMORY_SIZE);
@@ -90,7 +99,7 @@ const Routine *routine_at(u32 address)
 {
     const Routine *r;
 
-    address &= MEMORY_SIZE - 1;
+    address &= 0x07FFFFFF;
     r = find(&programs[0], address);
     if (!r && overlay)
         r = find(overlay, address);

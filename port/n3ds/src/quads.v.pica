@@ -1,0 +1,21 @@
+; x, y, z, w as the Saturn's picture is; how far it moves for an eye; its place in the texture; its color
+.fvec eye[1]
+.constf k(0.00392156862, 0.0, 1.0, 0.5)
+.out outpos position
+.out outtc0 texcoord0
+.out outclr color
+.entry main
+.proc main
+    mov r0, v0
+    mul r1, eye[0].xxxx, v1.xxxx
+    add r2.x, r0.xxxx, r1.xxxx
+    mov outpos.x, r0.yyyy           ; the screen stands on its side
+    mov outpos.y, -r2.xxxx
+    mov outpos.z, r0.zzzz
+    mov outpos.w, r0.wwww
+    mov outtc0.x, v1.yyyy
+    mov outtc0.y, v1.zzzz
+    mov outtc0.zw, k.yyyy
+    mul outclr, k.xxxx, v2
+    end
+.end

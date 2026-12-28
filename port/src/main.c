@@ -29,7 +29,7 @@ static int shown, last = -1, hurry;         /* hurry: without waiting */
 static const char *script;                  /* FRAME:BUTTONS,... presses them for 4 frames, for tests */
 
 #ifdef PILOT                                /* tests/pilot.c plays by itself */
-extern int pilot_stage, pilot_hit, pilot_every;
+extern int pilot_stage, pilot_hit, pilot_every, pilot_navigator;
 extern const char *pilot_folder;
 static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
 static int hash_every, say_pictures, restart_at = -1;   /* --restart-at N: once, and the frames are counted from 0 again */
@@ -922,6 +922,8 @@ int main(int count, char **args)
             pilot_hit = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-every"))
             pilot_every = SDL_atoi(next), i++;
+        else if (!strcmp(a, "--navigator"))
+            pilot_navigator = SDL_atoi(next), i++;
         else if (!strcmp(a, "--say-pictures"))
             say_pictures = 1;
         else if (!strcmp(a, "--say-rumble"))

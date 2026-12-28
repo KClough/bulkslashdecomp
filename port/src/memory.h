@@ -24,11 +24,20 @@ typedef uint64_t u64;
 #define SWAP32(x) __builtin_bswap32(x)
 #endif
 
+#ifdef BULKSLASH_N3DS           /* half as much: nothing that is used falls together, and all of it fits below the 3DS's stack */
+#define MEMORY_SIZE 0x04000000u
+#else
 #define MEMORY_SIZE 0x08000000u
+#endif
 extern u8 *memory;
 extern u32 guest_sp;            /* the stack for locals that need an address */
 
+#ifdef __3DS__                  /* always at the same place: port/n3ds */
+#define GUEST_BASE 0x08000000u
+static inline u8 *at(u32 a) { return (u8 *)((a & (MEMORY_SIZE - 1)) | GUEST_BASE); }
+#else
 static inline u8 *at(u32 a) { return memory + (a & (MEMORY_SIZE - 1)); }
+#endif
 
 static inline u8 r8u(u32 a) { return *at(a); }
 static inline s8 r8s(u32 a) { return (s8)*at(a); }
@@ -46,6 +55,9 @@ static inline u32 w32u(u32 a, u32 v) { u32 x = SWAP32(v); memcpy(at(a), &x, 4); 
 static inline s32 w32s(u32 a, u32 v) { return (s32)w32u(a, v); }
 static inline float wf32(u32 a, float f) { u32 v; memcpy(&v, &f, 4); w32u(a, v); return f; }
 
+#ifdef BULKSLASH_N3DS
+void video_written(u32 a, u32 size);         /* n3ds/src/vdp_n3ds.c */
+#endif
 static inline u32 copy(u32 to, u32 from, u32 size) { memmove(at(to), at(from), size); return to; }
 static inline void zero(u32 to, u32 size) { memset(at(to), 0, size); }
 

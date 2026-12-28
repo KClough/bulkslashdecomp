@@ -132,6 +132,9 @@ u32 GFS_Fread(u32 gfs, u32 sectors, u32 to, u32 size)
     if (size > sectors * SECTOR)
         size = sectors * SECTOR;
     n = read_file(&disc_files[f], handles[gfs - 1].place, to, size);
+#ifdef BULKSLASH_N3DS
+    video_written(to, n);
+#endif
     sectors = (n + SECTOR - 1) / SECTOR;
     handles[gfs - 1].place += sectors;
     handles[gfs - 1].ahead -= sectors < handles[gfs - 1].ahead ? sectors : handles[gfs - 1].ahead;

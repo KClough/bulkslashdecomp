@@ -26,6 +26,9 @@ void input_close(void);
 void input_new_defaults(void);
 void input_defaults_all(void);                       /* with the mouse's, if it steers */
 void input_mouse_buttons(void);                      /* gives the mouse's buttons something to do, if none has */
+#ifdef BULKSLASH_N3DS
+void input_style(void);                             /* settings.control_style changed: the buttons too, unless the player chose own ones */
+#endif
 int same_word(const char *a, const char *b);
 
 /* mouse.c */

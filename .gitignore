@@ -47,3 +47,6 @@ keystore.properties
 *.bup
 *.state
 *.log
+
+# made from the sound chip programs on your disc by port/n3ds/tools/dsp_programs.py
+port/n3ds/gen/

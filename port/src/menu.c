@@ -7,27 +7,50 @@
 #include "touch.h"
 #include "state.h"
 
+#ifdef BULKSLASH_N3DS                       /* port/n3ds: what the 3DS can do of it */
+enum { ON_3DS = 1 };
+#define KEYS "keys 3\n"                      /* see input_new_defaults */
+#define PC(page) NOWHERE
+const Settings as_on_the_saturn = { .fov = 60, .right_stick = 1, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
+const Settings modern = { .fov = 60, .shape = 1, .panels_out = 2, .far_view = 2, .right_stick = 1, .control_style = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
+                          .voice_volume = 10 };
+#else
+enum { ON_3DS = 0 };
+#define KEYS "keys 2\n"
+#define PC(page) page
 const Settings as_on_the_saturn = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
 const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
                           .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
+#endif
 Settings settings;
 
 enum { WIDTH = 320, HEIGHT = 240 };
 static const char *const off_on[] = { "Off", "On" };
 static const char *const film_rates[] = { "Off", "60 FPS", "30 FPS" };
+#ifdef BULKSLASH_N3DS
+static const char *const shapes[] = { "4:3", "Wide" };
+#else
 static const char *const shapes[] = { "4:3", "16:10", "16:9", "21:9", "32:9", "The window's" };
+#endif
 static const char *const resolutions[] = { "The window's", "Saturn", "480 lines", "720 lines", "1080 lines", "1440 lines",
                                            "4K", "5K", "8K" };
 static const char *const sizes[] = { "Off", "2 x 2", "3 x 3", "4 x 4" };
 static const char *const views[] = { "Saturn", "Far", "Farthest" };
+#ifdef BULKSLASH_N3DS
+static const char *const places[] = { "Middle", "Sides", "Below" };
+#else
 static const char *const places[] = { "Middle", "Sides" };
+#endif
 static const char *const strengths[] = { "Off", "Light", "Strong" };
 static const char *const textures[] = { "Off", "Soft", "Drawn" };
 static const char *const calm[] = { "Saturn", "Calm" };
 static const char *const many[] = { "Two", "All" };
 static const char *const darks[] = { "Off", "Light", "Medium", "Dark" };
 
+#ifdef BULKSLASH_N3DS
+enum { ON_STATES, SCREEN, VOLUME, CONTROLS, ON_PAD, CHEATS, ABOUT, MAIN, PAGES, NOWHERE, PICTURE = NOWHERE, EFFECTS = NOWHERE, SOUND = NOWHERE };
+#else
 enum {
 #if STATES
        ON_STATES,
@@ -37,7 +60,8 @@ enum {
        ON_PHONE, ON_TOUCH,
 #endif
        ABOUT, MAIN, PAGES, NOWHERE };
-enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN,         /* a phone's picture always fills the screen */
+#endif
+enum { SCREEN_OF_PC = PHONE || ON_3DS ? NOWHERE : SCREEN,         /* a phone's picture always fills the screen */
 #if PHONE
        FINGERS = ON_TOUCH };
 #else
@@ -55,6 +79,12 @@ static const char *const styles[] = { "Original", "Modern" };
 static const char *const weapons[] = { "Found ones", "Flame", "Laser", "Napalm" };
 static const char *const whens[] = { "Off", "In flight", "Always" };
 static const char *const speakers[] = { "Stereo", "Automatic", "Headphones", "5.1", "7.1" };
+#ifdef BULKSLASH_N3DS
+static const char *const pages[] = { "SAVE STATES", "SCREEN", "VOLUME", "CONTROLS", "BUTTONS", "CHEATS", "ABOUT", "SETTINGS" };
+static const char *const links[] = { "Save states", "Screen", "Volume", "Controls", "Buttons", "Cheats", "About" };
+static const char *const link_helps[] = { "Keep the game as it is now, and go back to it", "Aspect ratio, HUD, view distance", "Music, effects, voices", "Style, C-Stick, invert",
+    "Which button does what", "Energy, time, weapons", "" };
+#else
 static const char *const pages[] = {
 #if STATES
     "SAVE STATES",
@@ -87,6 +117,7 @@ static const char *const link_helps[] = {
 #endif
     "",
 };
+#endif
 typedef struct {
     int page;
     const char *name, *key, *help;
@@ -94,22 +125,22 @@ typedef struct {
     const char *const *words;       /* or numbers */
 } Line;
 static const Line lines[] = {
-    { SCREEN, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, 5, shapes },
-    { SCREEN, "HUD", "panels_out", "Where it is in a wide picture", &settings.panels_out, 0, 1, places },
-    { SCREEN, "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
-    { SCREEN, "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
+    { SCREEN, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, (int)SDL_arraysize(shapes) - 1, shapes },
+    { SCREEN, "HUD", "panels_out", ON_3DS ? "Below: on the lower screen" : "Where it is in a wide picture", &settings.panels_out, 0, (int)SDL_arraysize(places) - 1, places },
+    { PC(SCREEN), "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
+    { PC(SCREEN), "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
 #if PHONE
     { NOWHERE, "GPU at full speed", "full_speed", "", &settings.full_speed, 0, 1, off_on },
 #endif
-    { SCREEN, "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
-    { SCREEN, "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
-    { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
-    { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
-    { SCREEN, "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
-    { SCREEN, "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
+    { PC(SCREEN), "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
+    { PC(SCREEN), "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
+    { PC(SCREEN), "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
+    { SCREEN, "View distance", "far_view", ON_3DS ? "Farther may slow the game down" : "How far away buildings show", &settings.far_view, 0, 2, views },
+    { PC(SCREEN), "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
+    { PC(SCREEN), "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
     { SCREEN_OF_PC, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
-    { SCREEN, "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
-    { SCREEN, "Performance log", "performance_log", PHONE ? "Send it: press long on the app's icon, Share log" : "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
+    { PC(SCREEN), "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
+    { PC(SCREEN), "Performance log", "performance_log", PHONE ? "Send it: press long on the app's icon, Share log" : "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
     { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Smooth films", "smooth_films", "No square dots in the movies, and all of their colors", &settings.smooth_films, 0, 1, off_on },
     { PICTURE, "Film motion", "film_motion", "Adds pictures: the movies have 15 a second or fewer", &settings.film_motion, 0, 2, film_rates },
@@ -162,15 +193,15 @@ static const Line lines[] = {
     { NOWHERE, "", "touch_menu_y", "", &settings.touch_moved[7][1], -4000, 4000, NULL },
     { NOWHERE, "", "touch_stick_x", "", &settings.touch_moved[8][0], -4000, 4000, NULL },
     { NOWHERE, "", "touch_stick_y", "", &settings.touch_moved[8][1], -4000, 4000, NULL },
-    { CONTROLS, "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
+    { PC(CONTROLS), "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
     { CONTROLS, "Control style", "control_style", "Modern: left and right turn the plane, L and R slide it", &settings.control_style, 0, 1, styles },
-    { CONTROLS, "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
-    { CONTROLS, "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
-    { CONTROLS, "Invert left Y", "invert_left", "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
-    { CONTROLS, "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
-    { CONTROLS, "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
-    { CONTROLS, "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
-    { CONTROLS, "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
+    { CONTROLS, ON_3DS ? "C-Stick" : "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
+    { PC(CONTROLS), "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
+    { CONTROLS, ON_3DS ? "Invert Circle Pad" : "Invert left Y", "invert_left", ON_3DS ? "Up and down change places" : "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
+    { PC(CONTROLS), "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
+    { PC(CONTROLS), "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
+    { PC(CONTROLS), "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
+    { PC(CONTROLS), "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
     { CHEATS, "Infinite energy", "energy_stays", "Hits do no harm", &settings.energy_stays, 0, 1, off_on },
     { CHEATS, "Infinite time", "time_stays", "The clock of a stage stands still", &settings.time_stays, 0, 1, off_on },
     { CHEATS, "Infinite weapons", "weapon_stays", "A weapon you find never runs out", &settings.weapon_stays, 0, 1, off_on },
@@ -279,7 +310,7 @@ static int rows(void)
     if (page == ON_STATES)
         return STATE_SLOTS + 1;
     if (page == ON_PAD)
-        return BUTTONS + 3;                 /* and the first ones again, and those for modern pads */
+        return BUTTONS + (ON_3DS ? 2 : 3);  /* and the first ones again, and those for modern pads */
     for (i = 0; i < LINES; i++)
         n += lines[i].page == page;
 #if PHONE
@@ -324,6 +355,7 @@ void settings_set(const char *text)
     }
 }
 
+#ifndef BULKSLASH_N3DS                      /* it has no command line */
 static int value_of(const Line *l, const char *text, int *value)
 {
     char *end, word[40];
@@ -428,17 +460,19 @@ void settings_help(void)
            "       R up, R down, R left, R right (the right stick), Paddle 1 to Paddle 4\n");
 }
 
+#endif
+
 void settings_read(void)
 {
     char path[1024], *text;
 
-    settings = as_on_the_saturn;
+    settings = ON_3DS ? modern : as_on_the_saturn;
     settings.control_style = 1;
     input_defaults();
     path_of(path, sizeof path);
     text = SDL_LoadFile(path, NULL);
     settings_set(text);
-    if (text && !SDL_strstr(text, "\nkeys 2\n"))
+    if (text && !SDL_strstr(text, "\n" KEYS))
         input_new_defaults();
     SDL_free(text);
 }
@@ -452,7 +486,7 @@ void settings_text(char *text, size_t size)
         n += (size_t)SDL_snprintf(text + n, size - n, "%s %d\n", lines[i].key, *lines[i].value);
     for (i = 0; i < BUTTONS; i++)
         n += (size_t)SDL_snprintf(text + n, size - n, "button_%s %d %d %d\n", button_keys[i], bound[i][0], bound[i][1], bound[i][2]);
-    SDL_snprintf(text + n, size - n, "keys 2\n");      /* see input_new_defaults */
+    SDL_snprintf(text + n, size - n, KEYS);
 }
 
 void settings_write(void)
@@ -621,6 +655,10 @@ static void change(int by)
         if (l->value == &settings.fov)
             by *= 5;
         *l->value = l->words ? l->low + (*l->value - l->low + by + count) % count : SDL_clamp(*l->value + by, l->low, l->high);
+#ifdef BULKSLASH_N3DS
+        if (l->value == &settings.control_style)
+            input_style();
+#endif
         if (page == FINGERS)
             seen_until = SDL_GetTicks() + 1500;
     }
@@ -761,12 +799,12 @@ static int answer(const SDL_Event *e)
         asking = 0;
         return 1;
     }
-    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && slot != PAD_SLOT) {         /* there may be no keyboard */
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !ON_3DS && slot != PAD_SLOT) {         /* there may be no keyboard */
         asking = 0;
         return 1;
     }
     code = input_code(e, &pad);
-    if (!code || code == SDL_SCANCODE_F11 || pad != (slot == PAD_SLOT))
+    if (!code || code == SDL_SCANCODE_F11 || pad != (ON_3DS || slot == PAD_SLOT))
         return e->type == SDL_EVENT_KEY_DOWN && code != SDL_SCANCODE_F11;
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
         asking = 0;
@@ -1287,6 +1325,10 @@ static void draw_state(SDL_FRect r, int row, int here, int held)
     if (here)
         fill(r.x, r.y, STATE_SAVE - 2 - r.x, r.h, 40, 72, 150, 255);
     fill(picture_at.x, picture_at.y, picture_at.w, picture_at.h, 4, 8, 24, 255);
+#ifdef BULKSLASH_N3DS
+    if (s->wide > 0)
+        menu_dots(pen, picture_at.x + (picture_at.w - (float)s->wide) / 2, picture_at.y + (picture_at.h - (float)s->high) / 2, s->wide, s->high, s->dots);
+#else
     if (s->wide > 0) {
         SDL_Surface *small = SDL_CreateSurfaceFrom(s->wide, s->high, SDL_PIXELFORMAT_RGBA32, (void *)(uintptr_t)s->dots, s->wide * 4);
         SDL_Texture *t = small ? SDL_CreateTextureFromSurface(pen, small) : NULL;
@@ -1297,6 +1339,7 @@ static void draw_state(SDL_FRect r, int row, int here, int held)
         SDL_DestroyTexture(t);
         SDL_DestroySurface(small);
     }
+#endif
     SDL_snprintf(text, sizeof text, "Slot %d", row + 1);
     write(82, r.y + 4, here, text);
     write(82, r.y + 17, here, s->is == STATE_EMPTY ? "Empty" : s->is == STATE_GOOD ? s->where : s->is == STATE_OTHER ? "Other version" : "Damaged");
@@ -1396,11 +1439,11 @@ static const char *help_now(void)
     const char *help;
 
     if (asking)
-        help = slot == PAD_SLOT ? fingered ? "A button of the pad. Tap: cancel" : padded ? "A button of the pad. Back: cancel" : "A button of the pad, or Escape" :
+        help = ON_3DS ? fingered ? "Press a button. Tap: cancel" : "Press a button. SELECT: cancel" : slot == PAD_SLOT ? fingered ? "A button of the pad. Tap: cancel" : padded ? "A button of the pad. Back: cancel" : "A button of the pad, or Escape" :
             fingered ? "A key or a mouse button. Tap: cancel" : padded ? "Key, mouse, wheel. Any pad button: cancel" : "Key, mouse, wheel, or Escape";
     else if (page == MAIN)
-        help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
-            "Widescreen, smooth motion, effects, better sound" : sure ? fingered ? "Tap something else to cancel" : PHONE ? "Move away to cancel" : "Move away or press Esc to cancel" :
+        help = line < LINKS ? link_helps[line] : line == SATURN ? (ON_3DS ? "A 4:3 picture, with the HUD in it" : "Picture and sound as on the Saturn") : line == MODERN ?
+            (ON_3DS ? "Wide, with the HUD on the lower screen" : "Widescreen, smooth motion, effects, better sound") : sure ? fingered ? "Tap something else to cancel" : PHONE || ON_3DS ? "Move away to cancel" : "Move away or press Esc to cancel" :
             line == RESTART ? "From the title. This run is lost, your saves stay" : line == QUIT ? "This run is lost, your saves stay" : "";
     else if (page == ABOUT)
         help = link_failed ? "It doesn't open here: github.com/wootbeer" : "A fan project, not affiliated with the rights holders";
@@ -1444,7 +1487,7 @@ static void write_hint(void)
 
 static void draw_menu(void)
 {
-    static const char *const heads[SLOTS] = { "Key", "/ mouse", "Pad" };
+    static const char *const heads[SLOTS] = { ON_3DS ? "" : "Key", ON_3DS ? "Buttons" : "/ mouse", ON_3DS ? "" : "Pad" };
     const SDL_FRect box = { 0, 0, WIDTH, HEIGHT }, to_back = { 4, 4, 64, 20 }, to_close = { 260, 4, 56, 20 };
     const SDL_Rect list = { 0, (int)list_top(), WIDTH, LIST_END - (int)list_top() };
     const float all = (float)(big_rows() * tall()) + 2;

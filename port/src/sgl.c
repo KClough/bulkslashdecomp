@@ -508,7 +508,12 @@ u32 slDispPolygon(u32 p, u32 step) { (void)step; return put_model(p); }
  * is behind it. Here it gets such lists of what was drawn so far, 40 bytes for each as on the Saturn. */
 static void fade_far(u32 routine)
 {
-    enum { LISTS = 0x07900000, FIRST = LISTS + 0x400, SIZE = 40, MOST = 0x8000 };
+    enum { LISTS = 0x07900000, FIRST = LISTS + 0x400, SIZE = 40,
+#ifdef BULKSLASH_N3DS
+           MOST = 0x1800 };                 /* less memory; there are never so many */
+#else
+           MOST = 0x8000 };
+#endif
     const u32 kept = r32u(SGL + 56);
     int i, more, count;
 

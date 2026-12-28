@@ -46,6 +46,10 @@ static void dma(u32 c)
         return;
     if (size == 16)
         count = (count + 3) / 4;                    /* it counts longs */
+#ifdef BULKSLASH_N3DS
+    if (to >> 24 == 0x05 || to >> 24 == 0x25)
+        video_written(to, count * (u32)size);
+#endif
     for (; count; count--) {
         copy(to, from, (u32)size);
         to += (u32)to_step;
@@ -368,5 +372,18 @@ u32 library(u32 address, int count, ...)
     for (i = 0; i < count; i++)
         args[i] = va_arg(v, u32);
     va_end(v);
+#if defined(BULKSLASH_N3DS) && defined(MEASURE)
+    {
+        extern u64 plat_ns(void), library_ns;
+        static int depth;
+        const u64 from = plat_ns();
+        u32 r;
+        depth++;
+        r = sh2_run(address, count, args);
+        if (!--depth)
+            library_ns += plat_ns() - from;
+        return r;
+    }
+#endif
     return sh2_run(address, count, args);
 }
