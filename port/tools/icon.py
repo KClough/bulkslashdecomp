@@ -1,4 +1,4 @@
-"""The icon: a robot's dark shape in front of a lightning bolt, on blue and red. Drawn for this port, nothing of it is from the game.
+"""The icon: a lightning bolt in front of a robot's dark shape, on blue and red. Drawn for this port, nothing of it is from the game.
 
     python3 port/tools/icon.py [picture.png]
 
@@ -13,7 +13,8 @@ PORT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLUE, RED, YELLOW, GOLD, DARK = "#1E56E0", "#DC2236", "#FFE028", "#FF9C10", "#0A1230"
 
 BACK = [(BLUE, [(0, 0), (108, 0), (108, 108), (0, 108)]), (RED, [(88, 0), (108, 0), (108, 108), (20, 108)])]
-BOLT = [(72, 10), (24, 60), (44, 60), (22, 98), (86, 46), (65, 46), (92, 10)]
+BOLT = [(77, 27), (41, 53), (52, 55), (35, 80), (70, 52), (58, 50)]
+SHINE = [(77, 27), (41, 53), (55, 54), (35, 80), (65, 53), (53, 51)]
 
 
 def both(points):
@@ -21,25 +22,34 @@ def both(points):
     return [[(54 + x, y) for x, y in points], [(54 - x, y) for x, y in points]]
 
 
-ROBOT = (both([(0, 32), (4, 32), (6.5, 35), (6.5, 40), (0, 40)])                                # a flat head, low between the shoulders
-         + both([(0, 41), (12, 41), (13, 48), (7, 56), (7, 61), (0, 61)])                       # body
-         + both([(11, 36), (19, 35), (24, 40), (23, 49), (13, 49)])                             # shoulders
-         + [[(31, 48), (39, 48), (39, 62), (36, 66), (32, 65), (30, 60)]]                       # an arm, and the one with the cannon
-         + [[(69, 48), (77, 48), (78, 56), (82, 56), (82, 74), (79, 74), (79, 79), (74, 79), (74, 74), (70, 74), (70, 56)]]
-         + both([(1.5, 60), (8, 59), (15, 68), (12.5, 73), (16, 83), (18, 87), (5, 87), (8, 74), (7, 70)]))    # legs
-VISOR = [(48.5, 35.5), (59.5, 35.5), (58.5, 38), (49.5, 38)]
-ROBOT, (VISOR,) = ([[(round(54 + (x - 55) * 0.88, 2), round(55 + (y - 59) * 0.88, 2)) for x, y in s] for s in part] for part in (ROBOT, [VISOR]))
+ROBOT = (both([(8, 33), (17, 17), (20, 19), (17, 33)])                                         # the wings, folded behind it
+         + both([(0, 17), (2.5, 17.5), (4.6, 21), (4, 26.5), (2, 29), (0, 29)])                   # a narrow head
+         + both([(0, 28), (3, 28), (4, 31), (12, 32), (13, 38), (8.5, 44), (4.5, 51), (0, 53)])   # chest to waist
+         + both([(11, 30), (17, 28), (22, 32), (22.5, 38), (19, 42), (13, 38)])                 # shoulders
+         + both([(17, 39), (21, 38), (23, 49), (20.5, 51)])                                 # upper arms
+         + [[(29, 50), (35, 49), (35, 60), (32.5, 68), (29.5, 67), (27.5, 58)]]                 # a hand, and a long gun
+         + [[(73.5, 49), (79, 48), (82, 57), (81.5, 68), (80, 68), (79.5, 83), (77, 83), (76.5, 68), (74, 67)]]
+         + both([(0, 51), (6, 51), (9, 56), (3, 61), (0, 59)])                                  # hips
+         + both([(3, 57), (9, 54), (13, 67), (12, 71), (7, 70)])                                # thighs
+         + both([(7.5, 69), (12.5, 68), (16, 76), (15.5, 85), (20, 90), (9.5, 90), (11, 84)]))  # shins and feet
+VISOR = [(50.8, 21.5), (57.2, 21.5), (56.4, 24), (51.6, 24)]
+
+
+def smaller(points):
+    """So that a round icon has all of it"""
+    return [(round(54 + (x - 54) * 0.93, 2), round(54 + (y - 54) * 0.92, 2)) for x, y in points]
 
 
 def widths():
     """What is drawn, from behind: color, points, the width of the line around it"""
     for color, points in BACK:
         yield color, points, 0
-    yield GOLD, BOLT, 0
-    yield YELLOW, [(72, 10), (24, 60), (48, 60), (34, 85), (75, 50), (59, 50), (88, 10)], 0
     for points in ROBOT:
-        yield DARK, points, 1.2                     # round corners
-    yield YELLOW, VISOR, 0
+        yield DARK, smaller(points), 1.2                     # round corners
+    yield YELLOW, smaller(VISOR), 0
+    yield DARK, BOLT, 3.4
+    yield GOLD, BOLT, 0
+    yield YELLOW, SHINE, 0
 
 
 def android(shapes):
