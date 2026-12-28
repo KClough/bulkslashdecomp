@@ -5,6 +5,9 @@
 ### Added
 - Save states, in the settings: six slots, at any point in the game. They only work with the version that made them. Thanks to KClough.
 
+### Fixed
+- Android: the picture could stay at the size it had before Android hid its bars. 16:9 then didn't fill the screen, and everything was stretched a little.
+
 ## [1.0.1] - 2026-12-28
 
 ### Added
