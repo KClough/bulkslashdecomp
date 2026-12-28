@@ -17,7 +17,7 @@ What is in it:
 - radar, energy, weapon, points, time and speed on the lower screen
 - SELECT opens the settings: save states, picture, volumes, buttons, cheats
 
-What has been tested: I played the build just before this one on my New 3DS. This one only recognizes the game's sound driver in another way, and was checked in the Azahar emulator. Stage 2 is the heaviest; if it stutters, lower SELECT > Screen > View distance.
+What has been tested: I played v0.1.0 on my New 3DS, installed from the CIA, and it plays well. Later versions are built by GitHub from the source; unless it says so here, I haven't played this one on the console yet. Stage 2 is the heaviest; if it stutters, lower SELECT > Screen > View distance.
 
 Controls and more in the [README](https://github.com/KClough/bulkslashdecomp/blob/n3ds/port/n3ds/README.md). Please don't report problems of the 3DS version to the original project.
 
