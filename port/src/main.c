@@ -130,15 +130,27 @@ int frame_number(void) { return shown; }
 
 u16 pad_buttons(void)
 {
+    static u16 not_yet;
+    static Uint64 closed;
     u16 pressed = scripted() | input_buttons(play_state());
 
 #ifdef PILOT
     pressed |= pilot_buttons();
 #endif
     pressed |= mouse_buttons(play_state(), pressed);
-    if (was_menu && pressed)
-        return 0xFFFF;
-    was_menu = 0;
+    if (was_menu) {
+        was_menu = 0;
+        not_yet = pressed;
+        closed = SDL_GetTicks();
+    }
+    not_yet &= pressed;                     /* each until it is let go. The others work: a stick may be held, or a pad say so */
+    if (!not_yet)
+        closed = 0;
+    else if (closed && SDL_GetTicks() - closed > 2000) {
+        closed = 0;
+        input_log_held(not_yet);
+    }
+    pressed &= (u16)~not_yet;
     return (u16)~pressed;
 }
 

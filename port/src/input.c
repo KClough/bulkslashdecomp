@@ -39,7 +39,9 @@ static const int modern_pad[BUTTONS] = { PAD + SDL_GAMEPAD_BUTTON_DPAD_UP, PAD +
     PAD + SDL_GAMEPAD_BUTTON_NORTH, PAD + SDL_GAMEPAD_BUTTON_EAST, PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
     PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD + SDL_GAMEPAD_BUTTON_START };
 int bound[BUTTONS][SLOTS];
-static SDL_Gamepad *gamepad;
+enum { PADS = 8 };
+static SDL_Gamepad *pads[PADS];         /* all there are; some devices report one that is none */
+static SDL_Gamepad *gamepad;            /* the one of them that was used last */
 static int state;                       /* what play_state() says */
 static Uint64 tapped_until[CODES];      /* pressed since the game asked last, though it may be let go again. Not for long: while
                                          * a stage loads the game doesn't ask, and would find an old press after it */
@@ -119,9 +121,71 @@ void input_pad_way(int *x, int *y)
 
 void input_close(void)
 {
-    if (gamepad)
-        SDL_CloseGamepad(gamepad);
+    int i;
+
+    for (i = 0; i < PADS; i++)
+        if (pads[i])
+            SDL_CloseGamepad(pads[i]);
+    SDL_zeroa(pads);
     gamepad = NULL;
+}
+
+static void add_pad(SDL_JoystickID id)
+{
+    int i, room = -1;
+
+    for (i = 0; i < PADS; i++)
+        if (pads[i] && SDL_GetGamepadID(pads[i]) == id)
+            return;
+        else if (!pads[i] && room < 0)
+            room = i;
+    if (room < 0)
+        return;
+    pads[room] = SDL_OpenGamepad(id);
+    log_line("pad %d: %s", (int)id, pads[room] ? SDL_GetGamepadName(pads[room]) : SDL_GetError());
+    if (!gamepad)
+        gamepad = pads[room];
+}
+
+static void remove_pad(SDL_JoystickID id)
+{
+    int i;
+
+    for (i = 0; i < PADS; i++)
+        if (pads[i] && SDL_GetGamepadID(pads[i]) == id) {
+            log_line("pad %d is gone", (int)id);
+            if (gamepad == pads[i])
+                gamepad = NULL;
+            SDL_CloseGamepad(pads[i]);
+            pads[i] = NULL;
+        }
+    for (i = 0; i < PADS && !gamepad; i++)
+        gamepad = pads[i];
+}
+
+/* The player took this one */
+static void use_pad(SDL_JoystickID id)
+{
+    int i;
+
+    for (i = 0; i < PADS; i++)
+        if (pads[i] && pads[i] != gamepad && SDL_GetGamepadID(pads[i]) == id) {
+            log_line("pad %d is used", (int)id);
+            gamepad = pads[i];
+        }
+}
+
+void input_log_held(int buttons)
+{
+    char text[200] = "";
+    int i;
+
+    for (i = 0; gamepad && i < SDL_GAMEPAD_BUTTON_COUNT; i++)
+        if (SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)i))
+            SDL_snprintf(text + SDL_strlen(text), sizeof text - SDL_strlen(text), " button %d", i);
+    for (i = 0; gamepad && i < SDL_GAMEPAD_AXIS_COUNT; i++)
+        SDL_snprintf(text + SDL_strlen(text), sizeof text - SDL_strlen(text), " %d", SDL_GetGamepadAxis(gamepad, (SDL_GamepadAxis)i));
+    log_line("still held since the menu: %04X, pad%s", buttons, text);
 }
 
 static int wheel_of(const SDL_Event *e)
@@ -134,16 +198,15 @@ static int wheel_of(const SDL_Event *e)
 
 void input_event(const SDL_Event *e)
 {
-    if (e->type == SDL_EVENT_GAMEPAD_ADDED && !gamepad)
-        gamepad = SDL_OpenGamepad(e->gdevice.which);
-    else if (e->type == SDL_EVENT_GAMEPAD_REMOVED && gamepad && e->gdevice.which == SDL_GetGamepadID(gamepad)) {
-        int count = 0;
-        SDL_JoystickID *others = SDL_GetGamepads(&count);
-        input_close();
-        if (count > 0)                  /* another one was there all the time */
-            gamepad = SDL_OpenGamepad(others[0]);
-        SDL_free(others);
-    } else if (e->type == SDL_EVENT_MOUSE_WHEEL && wheel_of(e) >= 0)
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+        use_pad(e->gbutton.which);
+    else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && SDL_abs(e->gaxis.value) > 24000)
+        use_pad(e->gaxis.which);
+    if (e->type == SDL_EVENT_GAMEPAD_ADDED)
+        add_pad(e->gdevice.which);
+    else if (e->type == SDL_EVENT_GAMEPAD_REMOVED)
+        remove_pad(e->gdevice.which);
+    else if (e->type == SDL_EVENT_MOUSE_WHEEL && wheel_of(e) >= 0)
         wheel_until[wheel_of(e)] = SDL_GetTicks() + WHEEL_TIME;
     else if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
         tapped_until[e->key.scancode] = SDL_GetTicks() + TAP_TIME;

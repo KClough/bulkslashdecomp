@@ -58,6 +58,9 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
   Its lines are large enough for them, and the same for the mouse, keys and pads.
   Their places come from the size of the picture that Android shows, which isn't always the window's.
 - The icon, for Android and Windows, is drawn by `port/tools/icon.py`.
+- After the menu, what was held when it closed doesn't reach the game until it is let go, each button for itself (`pad_buttons`).
+  It was all or nothing: with a stick held the game got no Start and stayed paused. log.txt names what is held for over 2 seconds,
+  and the pads that come and go. All pads are open; the one that was used last counts.
 - F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.
 - A driver is only used by a new process: "Restart to use this driver", or "Restart the game" while one waits, ends the app, and
   `AgainActivity` starts it again.

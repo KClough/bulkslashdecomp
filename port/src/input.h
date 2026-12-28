@@ -19,7 +19,9 @@ int input_code(const SDL_Event *e, int *pad);       /* what was pressed, or 0; p
 void input_bind(int button, int slot, int code);    /* and takes it from the button that had it */
 int input_code_of(const char *name);                /* the same names, or a key's own; -1: there is none */
 const char *input_name(int code);                   /* 8 letters at most */
-int input_pad(void);                                /* is there one? */
+int input_pad(void);
+void input_log_held(int buttons);                   /* to the log: what the player holds, as the pad says */
+                                /* is there one? */
 void input_close(void);
 void input_new_defaults(void);
 void input_defaults_all(void);                       /* with the mouse's, if it steers */
