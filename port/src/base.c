@@ -22,10 +22,11 @@ void memory_init(void)
 {
     int i;
 
-#ifdef _WIN32
-    memory = VirtualAlloc(0, MEMORY_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-#else
     memory = state_memory(MEMORY_SIZE);
+#ifdef _WIN32
+    if (!memory)
+        memory = VirtualAlloc(0, MEMORY_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
     if (!memory)
         memory = mmap(0, MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (memory == MAP_FAILED)

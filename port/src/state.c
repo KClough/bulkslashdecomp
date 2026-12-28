@@ -1,33 +1,40 @@
 /* Save states.
  *
  * The game is C that calls itself deeper and deeper and never comes back: where it is, is on its stack. So the game runs on
- * a stack of its own, at a fixed place, and at state_point() it can be left like a coroutine. Then nobody is on that stack,
- * and it is copied like any other memory. The program is linked to a fixed place, so what the stack points to is there in
- * the next process too. That only holds for the very same program, which is checked.
+ * a stack of its own, at a fixed place, and is left like a coroutine for all that has to do with the system: state_host().
+ * Then nobody is on that stack, and it is copied like any other memory. What on it points into the program is moved if the
+ * program is somewhere else now. That only holds for the very same program, which is checked.
  *
  * A file: Head, the small picture, then pieces, each a name, a size and so many bytes: first the stack, then what each source
  * file keeps. All of it is checked before anything is changed. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE                     /* dl_iterate_phdr */
+#endif
 #include <setjmp.h>
 #include <stdlib.h>
 #include "main.h"
 #include "state.h"
 #include "english.h"
 
+static jmp_buf out;
 static int why_left;
-static int again;
-static char said[80];
-
-const char *state_said(void) { return said; }
+static int in_game;                     /* the game is on its own stack now, and not left */
 
 #if STATES
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <link.h>
 #include <sys/mman.h>
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
 #endif
+#endif
 
 #define STACK_AT 0x1000000000ull        /* 64 GB: far from the program and from what the system puts anywhere */
 #define MEMORY_AT 0x1100000000ull
-enum { STACK_SIZE = 16 << 20, VERSION = 1, MOST = 64 << 20 };
+enum { STACK_SIZE = 16 << 20, VERSION = 2, MOST = 64 << 20 };
 
 /* ---- two stacks ---- */
 
@@ -35,7 +42,7 @@ enum { STACK_SIZE = 16 << 20, VERSION = 1, MOST = 64 << 20 };
 void state_switch(void **was, void *to);
 void state_first(void);
 #if defined __aarch64__
-__asm__(".text\n.balign 16\n.global state_switch\n.type state_switch, %function\nstate_switch:\n"
+__asm__(".text\n.balign 16\n.global state_switch\n.hidden state_switch\n.type state_switch, %function\nstate_switch:\n"
         "sub sp, sp, #160\nstp x19, x20, [sp]\nstp x21, x22, [sp, #16]\nstp x23, x24, [sp, #32]\nstp x25, x26, [sp, #48]\n"
         "stp x27, x28, [sp, #64]\nstp x29, x30, [sp, #80]\nstp d8, d9, [sp, #96]\nstp d10, d11, [sp, #112]\n"
         "stp d12, d13, [sp, #128]\nstp d14, d15, [sp, #144]\nmov x9, sp\nstr x9, [x0]\nmov sp, x1\n"
@@ -43,8 +50,21 @@ __asm__(".text\n.balign 16\n.global state_switch\n.type state_switch, %function\
         "ldp x27, x28, [sp, #64]\nldp x29, x30, [sp, #80]\nldp d8, d9, [sp, #96]\nldp d10, d11, [sp, #112]\n"
         "ldp d12, d13, [sp, #128]\nldp d14, d15, [sp, #144]\nadd sp, sp, #160\nret\n.size state_switch, .-state_switch\n");
 enum { KEPT = 160, BACK = 88 };
+#elif defined _WIN32
+/* Windows keeps in the thread's block where its stack is: gs:8 the end, gs:16 how far it is there, gs:0x1478 the beginning */
+__asm__(".text\n.balign 16\n.globl state_switch\nstate_switch:\n"
+        "pushq %rbp\npushq %rbx\npushq %rdi\npushq %rsi\npushq %r12\npushq %r13\npushq %r14\npushq %r15\n"
+        "pushq %gs:8\npushq %gs:16\npushq %gs:0x1478\nsubq $160, %rsp\n"
+        "movups %xmm6, (%rsp)\nmovups %xmm7, 16(%rsp)\nmovups %xmm8, 32(%rsp)\nmovups %xmm9, 48(%rsp)\nmovups %xmm10, 64(%rsp)\n"
+        "movups %xmm11, 80(%rsp)\nmovups %xmm12, 96(%rsp)\nmovups %xmm13, 112(%rsp)\nmovups %xmm14, 128(%rsp)\nmovups %xmm15, 144(%rsp)\n"
+        "movq %rsp, (%rcx)\nmovq %rdx, %rsp\n"
+        "movups (%rsp), %xmm6\nmovups 16(%rsp), %xmm7\nmovups 32(%rsp), %xmm8\nmovups 48(%rsp), %xmm9\nmovups 64(%rsp), %xmm10\n"
+        "movups 80(%rsp), %xmm11\nmovups 96(%rsp), %xmm12\nmovups 112(%rsp), %xmm13\nmovups 128(%rsp), %xmm14\nmovups 144(%rsp), %xmm15\n"
+        "addq $160, %rsp\npopq %gs:0x1478\npopq %gs:16\npopq %gs:8\n"
+        "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rsi\npopq %rdi\npopq %rbx\npopq %rbp\nretq\n");
+enum { KEPT = 296, BACK = 248, BLOCK = 160 };       /* above the way back: 32 bytes that belong to the routine called, and 8 */
 #else
-__asm__(".text\n.balign 16\n.global state_switch\n.type state_switch, @function\nstate_switch:\n"
+__asm__(".text\n.balign 16\n.global state_switch\n.hidden state_switch\n.type state_switch, @function\nstate_switch:\n"
         "pushq %rbp\npushq %rbx\npushq %r12\npushq %r13\npushq %r14\npushq %r15\nmovq %rsp, (%rdi)\nmovq %rsi, %rsp\n"
         "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rbx\npopq %rbp\nretq\n.size state_switch, .-state_switch\n");
 enum { KEPT = 64, BACK = 48 };          /* 8 more: at the start of a routine the stack is 8 off from 16 */
@@ -53,26 +73,42 @@ enum { KEPT = 64, BACK = 48 };          /* 8 more: at the start of a routine the
 static u8 *stack;
 static void *game_sp, *main_sp;         /* where the one that waits was left */
 static void (*game_starts)(void);
+static void (*host_work)(int);
+static int host_number;
 static int works, wanted, wanted_slot, wanted_save;
+static char said[80];
 
+const char *state_said(void) { return said; }
 int states_work(void) { return works; }
+
+/* NULL: something else is there */
+static void *memory_at(u64 where, size_t size)
+{
+#ifdef _WIN32
+    return VirtualAlloc((void *)(uintptr_t)where, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *p = mmap((void *)(uintptr_t)where, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+
+    if (p == MAP_FAILED)
+        return NULL;
+    if (p == (void *)(uintptr_t)where)
+        return p;
+    munmap(p, size);                                        /* an old kernel took the place for a hint */
+    return NULL;
+#endif
+}
 
 void *state_memory(size_t size)
 {
     void *p;
 
-    if (!stack) {
-        p = mmap((void *)STACK_AT, STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-        stack = p == MAP_FAILED ? NULL : p;
-    }
-    p = mmap((void *)MEMORY_AT, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-    works = stack == (u8 *)STACK_AT && p == (void *)MEMORY_AT;
-    if (works)
-        return p;
-    log_line("no save states: their place in memory is taken");
-    if (p != MAP_FAILED)
-        munmap(p, size);
-    return NULL;
+    if (!stack)
+        stack = memory_at(STACK_AT, STACK_SIZE);
+    p = stack ? memory_at(MEMORY_AT, size) : NULL;
+    works = p != NULL;
+    if (!works)
+        log_line("no save states: their place in memory is taken");
+    return p;
 }
 
 void state_first(void)
@@ -81,50 +117,72 @@ void state_first(void)
     state_leave(LEFT_QUIT);
 }
 
-static jmp_buf out;                     /* without states the game is on the program's own stack */
-
-static int do_it(void);
-
-int state_run(void (*game)(void))
+/* The game goes on until it wants something of the system, again and again */
+static void run_on_own_stack(void (*game)(void))
 {
     u8 *top = stack + STACK_SIZE - KEPT;
 
-    if (!works) {
-        const int why = setjmp(out);
-        if (why)
-            return why;
-        game();
-        return LEFT_QUIT;
-    }
     game_starts = game;
     memset(top, 0, KEPT);
     *(u64 *)(void *)(top + BACK) = (u64)(uintptr_t)state_first;
+#ifdef _WIN32
+    *(u64 *)(void *)(top + BLOCK) = *(u64 *)(void *)(top + BLOCK + 8) = (u64)(uintptr_t)stack;
+    *(u64 *)(void *)(top + BLOCK + 16) = (u64)(uintptr_t)(stack + STACK_SIZE);
+#endif
     game_sp = top;
-    why_left = 0;
     for (;;) {
+        in_game = 1;
         state_switch(&main_sp, game_sp);
+        in_game = 0;
         if (why_left)
-            return why_left;
-        again = do_it();
+            return;
+        host_work(host_number);
     }
+}
+
+void state_host(void (*work)(int), int number)
+{
+    if (!in_game) {
+        work(number);
+        return;
+    }
+    host_work = work;
+    host_number = number;
+    state_switch(&game_sp, main_sp);
+}
+
+static int do_it(void);
+
+int state_point(void) { return wanted && works ? do_it() : 0; }
+#endif
+
+int state_run(void (*game)(void))
+{
+    why_left = 0;
+    in_game = 0;
+    if (setjmp(out))
+        return why_left;
+#if STATES
+    if (works) {
+        run_on_own_stack(game);
+        return why_left;
+    }
+#endif
+    game();
+    return LEFT_QUIT;
 }
 
 void state_leave(int why)
 {
-    if (!works)
-        longjmp(out, why);
     why_left = why;
-    state_switch(&game_sp, main_sp);
+#if STATES
+    if (in_game)
+        state_switch(&game_sp, main_sp);
+#endif
+    longjmp(out, 1);
 }
 
-int state_point(void)
-{
-    if (!wanted || !works)
-        return 0;
-    state_switch(&game_sp, main_sp);
-    return again;
-}
-
+#if STATES
 /* ---- pieces ---- */
 
 typedef struct {
@@ -132,7 +190,7 @@ typedef struct {
     u32 version, head;                  /* head: the size of this and the picture */
     u64 build, disc;
     u32 sum, size;                      /* of all that follows this struct */
-    u64 sp;
+    u64 sp, program;                    /* program: where it was */
     s64 time;                           /* nanoseconds since 1970 */
     char where[16];
     s32 wide, high;
@@ -244,15 +302,77 @@ static u64 sum64(u64 h, const void *what, size_t size)
     return h;
 }
 
-/* The program's own code: any change of it moves something the stack points to */
+/* Where the program is, and a sum of it: any change of it moves something the stack points to */
+static u64 program_from, program_to, program_sum;
+
+#ifdef _WIN32
+static void look_at_program(void)
+{
+    static WCHAR path[32768];           /* the file: in memory Windows has changed the addresses in it */
+    const HMODULE here = GetModuleHandleW(NULL);
+    const IMAGE_NT_HEADERS *head = (const void *)((const u8 *)here + ((const IMAGE_DOS_HEADER *)here)->e_lfanew);
+    HANDLE f = INVALID_HANDLE_VALUE;
+    DWORD size, got = 0;
+    u8 *all = NULL;
+
+    program_from = (u64)(uintptr_t)here;
+    program_to = program_from + head->OptionalHeader.SizeOfImage;
+    if (GetModuleFileNameW(NULL, path, SDL_arraysize(path)))
+        f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    size = f == INVALID_HANDLE_VALUE ? 0 : GetFileSize(f, NULL);
+    if (size && size != INVALID_FILE_SIZE)
+        all = malloc(size);
+    if (all && ReadFile(f, all, size, &got, NULL) && got == size)
+        program_sum = sum64(sizeof(Head), all, size);
+    free(all);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+}
+#else
+/* The parts of it that nobody writes to are the same in each process */
+static int look_at_part(struct dl_phdr_info *info, size_t size, void *data)
+{
+    const u64 me = (u64)(uintptr_t)state_first;
+    u64 from = ~0ull, to = 0;
+    int i;
+
+    (void)size, (void)data;
+    for (i = 0; i < info->dlpi_phnum; i++)
+        if (info->dlpi_phdr[i].p_type == PT_LOAD) {
+            from = SDL_min(from, info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+            to = SDL_max(to, info->dlpi_addr + info->dlpi_phdr[i].p_vaddr + info->dlpi_phdr[i].p_memsz);
+        }
+    if (me < from || me >= to)
+        return 0;
+    program_from = from;
+    program_to = to;
+    program_sum = sum64(sizeof(Head), &(u64) { to - from }, 8);
+    for (i = 0; i < info->dlpi_phnum; i++)
+        if (info->dlpi_phdr[i].p_type == PT_LOAD && !(info->dlpi_phdr[i].p_flags & PF_W))
+            program_sum = sum64(program_sum, (const void *)(uintptr_t)(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr), info->dlpi_phdr[i].p_filesz);
+    return 1;
+}
+
+static void look_at_program(void) { dl_iterate_phdr(look_at_part, NULL); }
+#endif
+
 static u64 this_build(void)
 {
-    extern const char __executable_start[], etext[];
-    static u64 is;
+    if (!program_from)
+        look_at_program();
+    return program_sum;
+}
 
-    if (!is)
-        is = sum64(sizeof(Head), __executable_start, (size_t)(etext - __executable_start));
-    return is;
+/* What on the stack points into the program, when it was at `was`: 8 bytes that by chance look so don't occur, as the
+ * system puts the program where no number of the game is that high */
+static void move_stack(u64 was)
+{
+    u64 *p;
+
+    if (was != program_from)
+        for (p = game_sp; (u8 *)p < stack + STACK_SIZE; p++)
+            if (*p >= was && *p <= was + (program_to - program_from))
+                *p += program_from - was;
 }
 
 static u64 this_disc(void)
@@ -316,32 +436,38 @@ static const char *write_file(int n, const void *what, size_t size)
     return ok ? SDL_GetError() : "the disk is full?";
 }
 
-#ifdef PILOT
-/* Tests: what on the stack looks like an address that means nothing in another process */
+#if defined PILOT && !defined _WIN32
+/* Tests: what on the stack looks like an address that means nothing in another process, and what elsewhere like one of the program */
 static void look_at_stack(void)
 {
-    extern const char __executable_start[], _end[];
     const u64 *p;
     char line[512];
     FILE *f = fopen("/proc/self/maps", "r");
     unsigned long long from, to;
 
     while (f && fgets(line, sizeof line, f))
-        if (sscanf(line, "%llx-%llx", &from, &to) == 2 && from != STACK_AT && from != MEMORY_AT &&
-            !(from >= (u64)(uintptr_t)__executable_start && from < (u64)(uintptr_t)_end))
+        if (sscanf(line, "%llx-%llx", &from, &to) == 2 && from != STACK_AT && from != MEMORY_AT && !(from >= program_from && from < program_to))
             for (p = game_sp; (const u8 *)p < stack + STACK_SIZE; p++)
-                if (*p >= from && *p < to) {
-                    const u64 *f = game_sp;             /* aarch64: each frame begins with the address of the next one's */
-                    u64 in = 0;
-                    int far = 0;
-                    for (f += 10; f[0] > (u64)(uintptr_t)f && f[0] <= (u64)(uintptr_t)p; f = (const u64 *)(uintptr_t)f[0])
-                        in = f[1];
-                    far = (int)((const u8 *)p - (const u8 *)f);
-                    printf("stack: %llx at -%d is in %llx+%d in %s", (unsigned long long)*p, (int)(stack + STACK_SIZE - (const u8 *)p), (unsigned long long)in, far, line);
-                }
+                if (*p >= from && *p < to)
+                    printf("stack: %llx at -%d is in %s", (unsigned long long)*p, (int)(stack + STACK_SIZE - (const u8 *)p), line);
     if (f)
         fclose(f);
 }
+
+static void look_at_piece(const char *name, size_t from)
+{
+    size_t i;
+    u64 v;
+
+    for (i = from; i + 8 <= at_byte; i += 4) {
+        memcpy(&v, bytes + i, 8);
+        if (v >= program_from && v < program_to)
+            printf("piece %.8s: %llx at %d is in the program\n", name, (unsigned long long)v, (int)(i - from));
+    }
+}
+#else
+#define look_at_stack() (void)0
+#define look_at_piece(name, from) (void)0
 #endif
 
 static int save(int n)
@@ -352,9 +478,6 @@ static int save(int n)
     SDL_Time time = 0;
     int i;
 
-#ifdef PILOT
-    look_at_stack();
-#endif
     SDL_zero(h);
     memcpy(h.magic, magic, sizeof magic);
     h.version = VERSION;
@@ -362,6 +485,8 @@ static int save(int n)
     h.build = this_build();
     h.disc = this_disc();
     h.sp = (u64)(uintptr_t)game_sp;
+    h.program = program_from;
+    look_at_stack();
     SDL_GetCurrentTime(&time);
     h.time = time;
     SDL_strlcpy(h.where, place_name(), sizeof h.where);
@@ -379,8 +504,10 @@ static int save(int n)
         put(&p, sizeof p);
         if (i < 0)
             put(game_sp, (size_t)(stack + STACK_SIZE - (u8 *)game_sp));
-        else
+        else {
             pieces[i].keep();
+            look_at_piece(p.name, start);
+        }
         if (failed)
             break;
         p.size = (u32)(at_byte - start - sizeof p);
@@ -493,6 +620,7 @@ static int load(int n)
             fail("The state can't be loaded (%s)", p.name);    /* never: the same program wrote as much */
     }
     loads = 0;
+    move_stack(((Head *)(void *)bytes)->program);
     SDL_free(bytes);
     bytes = NULL;
     said[0] = 0;
@@ -555,31 +683,15 @@ static int do_it(void)
 
 #else       /* no states here */
 
-static jmp_buf out;
-
-int state_run(void (*game)(void))
-{
-    const int why = setjmp(out);
-
-    if (why)
-        return why;
-    game();
-    return LEFT_QUIT;
-}
-
-void state_leave(int why)
-{
-    why_left = why;
-    longjmp(out, why_left);
-}
-
-int state_point(void) { return again; }
+void state_host(void (*work)(int), int number) { work(number); }
+int state_point(void) { return 0; }
 void *state_memory(size_t size) { (void)size; return NULL; }
 int states_work(void) { return 0; }
 int state_loads(void) { return 0; }
 void state_keep(void *what, size_t size) { (void)what; (void)size; }
 void state_look(void) { }
 void state_ask(int save, int n) { (void)save; (void)n; }
+const char *state_said(void) { return ""; }
 const StateSlot *state_slot(int n) { static const StateSlot none; (void)n; return &none; }
 
 #endif

@@ -243,7 +243,11 @@ u16 pilot_buttons(void)
 
 void pilot_state(void)
 {
-    KEEP(v), KEEP(now), KEEP(frames), KEEP(was_left), KEEP(was_room), KEEP(was_battle), KEEP(was_result), KEEP(bored), KEEP(won);
+    int n = v ? (int)(v - stage_places) : -1;
+
+    KEEP(n), KEEP(now), KEEP(frames), KEEP(was_left), KEEP(was_room), KEEP(was_battle), KEEP(was_result), KEEP(bored), KEEP(won);
     KEEP(kinds), KEEP(want_x), KEEP(want_y), KEEP(want_z), KEEP(wanted), KEEP(at_x), KEEP(at_y), KEEP(at_z), KEEP(at_room);
     KEEP(turn), KEEP(stay);
+    if (state_loads())
+        v = n >= 0 ? &stage_places[n] : NULL;
 }

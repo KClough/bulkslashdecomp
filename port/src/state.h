@@ -4,10 +4,10 @@
 
 #include "memory.h"
 
-/* The game's C stack is a part of its state, so it has a stack of its own at a place that never changes, and the program is
- * linked to such a place too (CMakeLists.txt). Elsewhere there are no states, and all else is as it was. */
+/* The game's C stack is a part of its state, so it has a stack of its own at a place that never changes. For that state.c needs a
+ * few lines of assembly for each system. Elsewhere (Visual C++, 32 bits) there are no states, and all else is as it was. */
 #ifndef STATES
-#if defined __linux__ && !defined __ANDROID__ && !defined __PIE__ && !defined __PIC__ && (defined __aarch64__ || defined __x86_64__)
+#if (defined __linux__ && (defined __aarch64__ || defined __x86_64__)) || (defined _WIN32 && defined __GNUC__ && defined __x86_64__)
 #define STATES 1
 #else
 #define STATES 0
@@ -18,8 +18,11 @@
 enum { LEFT_QUIT = 1, LEFT_RESTART };
 int state_run(void (*game)(void));      /* runs it until it calls state_leave(); what that said */
 void state_leave(int why);
-int state_point(void);                  /* once a frame, where nothing but the game's own calls is on the stack; what was asked for is
-                                         * done here. 1: the menu is to be shown again, 0: the game goes on, maybe elsewhere */
+/* The game wants something that isn't its own: work(number) runs on the program's stack. All that uses the window, the graphics
+ * card, or on Android Java has to: they look at the stack. What is given to it isn't in a state, unless it is kept */
+void state_host(void (*work)(int), int number);
+int state_point(void);                  /* once a frame, in such work; what was asked for is done here. 1: the menu is to be shown
+                                         * again, 0: the game goes on, maybe elsewhere */
 void *state_memory(size_t size);        /* the game's memory, at its place; NULL: that can't be had */
 
 /* ---- for the menu ---- */

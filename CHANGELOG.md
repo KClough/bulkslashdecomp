@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- Linux / Steam Deck: save states, in the settings.
+- Save states, in the settings: six slots, at any point in the game.
 
 ## [1.0.1] - 2026-12-28
 

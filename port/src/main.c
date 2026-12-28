@@ -40,7 +40,7 @@ u16 pilot_buttons(void);
 #endif
 
 static SDL_IOStream *log_file;
-static char other_text[1024];
+static char other_text[1024], fail_text[1024];
 static SDL_AtomicInt other_failed;
 static int started;                         /* the game's main has run */
 static int starting = 1;                    /* the game doesn't run yet */
@@ -59,6 +59,20 @@ void log_line(const char *format, ...)
     SDL_FlushIO(log_file);
 }
 
+static void fail_now(int number)
+{
+    (void)number;
+    fprintf(stderr, "bulkslash: %s\n", fail_text);
+    log_line("failed: %s", fail_text);
+    if (!no_window)
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", fail_text, window);
+#if PHONE
+    fflush(NULL);
+    _Exit(1);                               /* Android's own threads still draw: they would crash in exit() */
+#endif
+    exit(1);
+}
+
 void fail(const char *format, ...)
 {
     char text[1024];
@@ -73,14 +87,8 @@ void fail(const char *format, ...)
         for (;;)
             SDL_Delay(1000);
     }
-    fprintf(stderr, "bulkslash: %s\n", text);
-    log_line("failed: %s", text);
-    if (!no_window)
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bulk Slash", text, window);
-#if PHONE
-    fflush(NULL);
-    _Exit(1);                               /* Android's own threads still draw: they would crash in exit() */
-#endif
+    SDL_strlcpy(fail_text, text, sizeof fail_text);
+    state_host(fail_now, 0);
     exit(1);
 }
 
@@ -89,13 +97,18 @@ const char *save_folder(void) { return folder ? folder : ""; }
 void quit_game(void) { state_leave(LEFT_QUIT); }
 static void restart_game(void) { state_leave(LEFT_RESTART); }
 
+static u32 asked[4], answer;                /* of the saves: Android looks for files with Java */
+static void backup_work(int number) { answer = backup_call((u32)number, asked[0], asked[1], asked[2], asked[3]); }
+
 u32 host_call(u32 which, u32 a, u32 b, u32 c, u32 d)
 {
     if (which == HOST_NOTHING)
         return 0;
     if (which == HOST_EXIT)
         quit_game();
-    return backup_call(which - HOST_BUP_INIT, a, b, c, d);
+    asked[0] = a, asked[1] = b, asked[2] = c, asked[3] = d;
+    state_host(backup_work, (int)(which - HOST_BUP_INIT));
+    return answer;
 }
 
 /* ---- the pad ---- */
@@ -454,13 +467,7 @@ static void scripted_state(void)
 }
 #endif
 
-#if defined _MSC_VER
-#define APART __declspec(noinline)
-#else
-#define APART __attribute__((noinline))
-#endif
-
-static APART void frame_begins(void)
+static void frame_begins(void)
 {
     if (game_from)
         perf_add(TIME_GAME, game_from);
@@ -475,7 +482,7 @@ static APART void frame_begins(void)
 #endif
 }
 
-static APART void frame_goes_on(int blanks)
+static void frame_goes_on(int blanks)
 {
 #ifdef PILOT
     if (halves_from && shown >= halves_from) {              /* each frame, and the picture half of the way to it */
@@ -540,23 +547,30 @@ static APART void frame_goes_on(int blanks)
     game_from = SDL_GetTicksNS();
 }
 
-/* Here a state is saved, so what this routine itself knows is kept in it, and must mean the same in another process: no
- * addresses of anything the system gave. That's why the rest is in routines apart */
-void frame_shown(int blanks)
+static int frame_blanks;                    /* the game's frame takes so many of the Saturn's 60 pictures a second */
+
+static void frame_work(int number)
 {
+    (void)number;
     frame_begins();
-    for (menu(); state_point(); menu()) {
+    for (menu(); state_point(); menu()) {   /* after loading it is another frame */
 #ifdef PILOT
         printf("state: %s\n", state_said());
 #endif
         menu_after_state();
     }
-    frame_goes_on(blanks);
+    frame_goes_on(frame_blanks);
+}
+
+void frame_shown(int blanks)
+{
+    frame_blanks = blanks;
+    state_host(frame_work, 0);
 }
 
 void main_state(void)
 {
-    KEEP(shown);
+    KEEP(shown), KEEP(frame_blanks);
     if (!state_loads())
         return;
     next_frame = SDL_GetTicksNS();
@@ -565,10 +579,11 @@ void main_state(void)
     perf_pause();
 }
 
-void wait_blank(void)
+static void blank_work(int number)
 {
     const Uint64 from = SDL_GetTicksNS();
 
+    (void)number;
     events();
     if (!hurry && movie_moves()) {          /* a film goes on between the game's own frames */
         movie_begin();
@@ -584,6 +599,8 @@ void wait_blank(void)
     }
     game_from += SDL_GetTicksNS() - from;
 }
+
+void wait_blank(void) { state_host(blank_work, 0); }
 
 static void load_main(void)
 {
