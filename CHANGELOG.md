@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-28
+
 ### Added
 - Save states, in the settings: six slots, at any point in the game. They only work with the version that made them. Thanks to KClough.
 - A build option for Linux handhelds with a phone's graphics chip (`-DMOBILE_GPU=ON`). Thanks to KClough.
