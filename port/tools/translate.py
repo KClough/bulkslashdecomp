@@ -1173,6 +1173,10 @@ def for_english(name, count, text):
         text, n = re.subn(r'\b112\b', 'radar_buttons()', text)
         if n != RADAR_BUTTONS[name]:
             raise SystemExit(f'{name}: 112 is there {n} times')
+    if name == 'run_spark':                 # the number stays in r5 too: spark_target_arrow takes it from there
+        text, n = re.subn(r'\(u32\)number_, 0u,', '(u32)number_, (u32)number_,', text)
+        if n != 1:
+            raise SystemExit('run_spark: the call')
     if name == 'draw_sparks':               # flat ones are left out at the sides of a wider picture
         text, n = re.subn(r'< 192\)(.*)< 160\)', r'< 192 + world_extra() * 4)\1< 160 + world_extra_down() * 4)', text)
         if n != 1:
