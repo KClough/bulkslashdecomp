@@ -96,7 +96,7 @@ u32 call_at(u32 address, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f, u32 g, u32 h)
         static u32 said;
         if (said != address)
             printf("run from the disc: %08X\n", said = address);
-        return sh2_run(address, 0, 8, args);
+        return sh2_run(address, 8, args);
     }
     switch (r->arguments) {
     case 0: return ((u32 (*)(void))r->code)();

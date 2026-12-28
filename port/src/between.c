@@ -1,10 +1,7 @@
-/* Pictures between two of a film: finds what moved where, and draws it on the way. The films have 15 pictures a second at
- * most, and in many places every second one is only the one before again.
+/* Film motion: draws the pictures between two of a film.
  *
- * Squares of the first one are looked for in the second, and the other way round. Then each dot takes the way that fits it
- * best of those near it, and is put where it is half of the way. What moves otherwise than most of the picture is in front:
- * so a figure stays there, though what is behind it fits in both. Where too little fits nothing is drawn between: another
- * scene, or a flash. */
+ * Looks for squares of one picture in the other, both ways, and moves each dot half of the way. What moves differently from
+ * most of the picture is taken to be in front. If too little matches (a cut, a flash), nothing is drawn. */
 #include <stdlib.h>
 #include "main.h"
 #include "between.h"

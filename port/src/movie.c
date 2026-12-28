@@ -15,7 +15,7 @@ typedef struct {
 } Part;
 
 static struct {
-    int file, state, scale, count, stereo, damaged;
+    int file, state, scale, count, stereo;
     Part *parts;
     Cinepak picture;
     u8 *data;
@@ -217,9 +217,8 @@ static int goes_on(int i)
         s->time - seen(i - 1)->time <= ahead.lasts * 2;
 }
 
-/* When the next one is reached. The films were drawn with 12 pictures a second or 8, and brought to 15 by showing some
- * twice: an even movement has uneven steps. So its time is the middle of those around it; that evens out what comes back
- * after two or four */
+/* When the next one is reached. The films were drawn at 12 or 8 pictures a second and brought to 15 by repeating some, so
+ * even movement has uneven steps. Taking the middle of the neighbours evens that out. */
 static void plan(void)
 {
     const float is = (float)seen(1)->time;
@@ -384,9 +383,8 @@ u32 CPK_Task(u32 movie)
             wait_blank();
         return 0;
     }
-    if (!load(film.parts[film.next_picture].at, film.parts[film.next_picture].size) ||
-        !cinepak_decode(&film.picture, film.data, film.parts[film.next_picture].size))
-        film.damaged++;                     /* the picture before stays */
+    if (load(film.parts[film.next_picture].at, film.parts[film.next_picture].size))        /* damaged: the picture before stays */
+        cinepak_decode(&film.picture, film.data, film.parts[film.next_picture].size);
     for (y = 0; y < c->height; y++)
         for (i = 0; i < c->width; i++)
             w16u(film.to + (u32)y * film.line + (u32)i * 2, c->dots[y * c->width + i]);

@@ -1,6 +1,5 @@
-/* Reads .chd images of CDs (version 5, as chdman makes them): LZMA, deflate and FLAC, each piece by itself. Written for
- * this port, so that it needs no library. What chdman takes out of data sectors because it can be worked out again (the
- * codes that correct errors) stays 0 here: nothing reads it. */
+/* Reads .chd images of CDs (version 5, LZMA, deflate and FLAC) without a library. The error correction codes that chdman
+ * leaves out stay 0: nothing reads them. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -286,7 +285,7 @@ static int inflate(const u8 *from, u32 size, u8 *to, u32 wanted)
             low(&b, b.count & 7);
             n = low(&b, 16);
             low(&b, 16);
-            if (n > wanted - at)
+            if (b.over || n > wanted - at)
                 return 0;
             while (n--)
                 to[at++] = (u8)low(&b, 8);
@@ -359,6 +358,8 @@ static int flac_channel(Bits *b, s32 *s, int count, int width)
         for (wasted = 1; !bits(b, 1); wasted++)
             if (b->over)
                 return 0;
+    if (wasted >= width)
+        return 0;
     width -= wasted;
     if (kind < 2) {
         const s32 v = kind ? 0 : signed_bits(b, width);

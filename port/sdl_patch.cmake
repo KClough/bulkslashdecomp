@@ -1,6 +1,6 @@
-# Changes SDL 3.2.20 (cmake -DSDL_FOLDER=... -P sdl_patch.cmake; twice does no harm): its Vulkan part doesn't move pictures and
-# buffers together in the card's memory any more. It does that while another command buffer still uses the old ones, and
-# then the picture could be black, such as with water in a small picture. SDL 3.4 does it in another way.
+# Changes SDL (cmake -DSDL_FOLDER=... -P sdl_patch.cmake; twice does no harm): its Vulkan part doesn't move pictures and
+# buffers together in the card's memory any more. It did that while another command buffer still used the old ones, and
+# then the picture could be black.
 if(NOT SDL_FOLDER)
     set(SDL_FOLDER .)
 endif()

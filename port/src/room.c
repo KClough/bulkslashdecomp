@@ -1,8 +1,6 @@
-/* Where a sound comes from: loudspeakers around the player, or headphones that pretend to be them; the echo of the
- * place a stage plays in; deep bass. Only the effects
- * come from all around and echo; music stays in front, the voices in the middle. */
+/* Speakers, headphones, echo and deep bass. Only the effects come from all around and echo: music stays in front, voices in
+ * the middle. */
 #include <math.h>
-#include <stdlib.h>
 #include "main.h"
 #include "scsp.h"
 #include "room.h"

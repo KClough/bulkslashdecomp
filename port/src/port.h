@@ -102,7 +102,6 @@ void turning_screens(Turning two[2], float part);
 int sky_seen(const Turning *sky, float part, float *middle, float *horizon);
 void direction_of(float x, float y, float z, float to[3]);  /* right, up, forward, as the camera sees it; near: shorter than 1 */
 float distance_of(float x, float y, float z);        /* from the camera */
-float side_of(float x, float y, float z);            /* of a place in the world, seen by the camera: -1 left to 1 right */
 int camera_seen(float to[3][4], float was[3][4], float part);
 int ground_seen(float plane[4], float part);         /* the ground in the camera's space: its normal, how far along it */
 

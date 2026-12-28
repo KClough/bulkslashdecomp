@@ -1,4 +1,4 @@
-/* SGL's matrices and arithmetic: 16.16 numbers, angles of 16 bits. The same results to the last bit (tests/library.c). */
+/* SGL's matrices and arithmetic: 16.16 numbers, angles of 16 bits. The same results to the last bit. */
 #include <math.h>
 #include <stdlib.h>
 #include "port.h"

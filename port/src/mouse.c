@@ -1,9 +1,5 @@
-/* The mouse steers: it turns the robot, and points the plane's nose.
- *
- * The mouse says how far there is to turn. The game turns by a speed that its buttons raise, and that falls by itself
- * without them. Tapping them would turn as far, but the speed would go up and down all the time, and the plane, which
- * leans as much as it turns, would shake. So this sets the speed: never more than the buttons reach, and changing as
- * fast as with them. */
+/* Mouse steering: sets the game's own turning speed until the player has turned as far as the mouse says. It never exceeds
+ * what the buttons reach. Tapping the buttons instead would make the plane shake. */
 #include <math.h>
 #include "main.h"
 #include "input.h"
@@ -29,11 +25,11 @@ static void forget(void)
 /* The pointer belongs to the window while one plays, and is free in menus and in the pause */
 void mouse_capture(SDL_Window *w)
 {
-    static int was;
+    static int was = -1;
     const int wanted = settings.mouse && !menu_shown() && play_state() && !r16s(A_demo) &&
                        SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS;
 
-    if (settings.mouse && !was)
+    if (settings.mouse && was == 0)
         input_mouse_buttons();
     was = settings.mouse;
     if (wanted != held) {

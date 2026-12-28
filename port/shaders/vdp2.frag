@@ -6,11 +6,9 @@
 #define FIRST_BUFFER 2
 #endif
 #include "saturn.glsl"
-/* ANEW and SKY are lean ones too: with the edges drawn anew; and nothing but the sky all around.
- * DOTS and KEPT: the same as ANEW in a stage, in two steps: each layer's dots go into a texture (DOTS), edges.frag finds their
- * edges, and KEPT makes the picture of both.
- * LEAN (vdp2_lean, for phones): without the edges drawn anew, and each part is written only once. A driver puts a copy of a function
- * wherever it is called; some phones' never get done with the hundreds of copies of the whole one */
+/* LEAN: for phones. Nothing is written twice, because some drivers copy every called function and never finish. No "Drawn".
+ * ANEW: LEAN with "Drawn". SKY: only the sky, all around.
+ * DOTS and KEPT: ANEW in two steps. DOTS writes the layers' dots, edges.frag finds the edges, KEPT draws with both. */
 /* VDP2: the scroll screens, the turning screen, and VDP1's picture among them by priority */
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 color_out;
@@ -211,8 +209,8 @@ vec2 mosaic(uint bit, vec2 p)
 
 struct Layer { vec3 color; uint priority; float ratio; bool mixes; bool offset; bool second; float cover; float scene; vec3 shine; float water; };
 #ifdef LEAN
-/* The four in front as four variables of four words: a phone's card keeps an array of whole layers in slow memory. What only
- * the sprites or the turning screen have is kept once; the last three bits of a priority tell which it was */
+/* The four front layers, in four variables: phones keep arrays in slow memory. The last three bits of a priority say which
+ * layer it was */
 struct Small { vec3 color; uint bits; };    /* priority + 1 from bit 25 on, 0: none; the ratio from bit 19, flags from bit 15, the cover */
 Small small_0 = Small(vec3(0), 0u), small_1 = Small(vec3(0), 0u), small_2 = Small(vec3(0), 0u), small_3 = Small(vec3(0), 0u);
 float turning_water = 0.0;

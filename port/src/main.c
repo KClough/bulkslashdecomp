@@ -19,9 +19,9 @@ enum { RIGHT = 0x8000, LEFT = 0x4000, DOWN = 0x2000, UP = 0x1000, START = 0x0800
 
 static SDL_Window *window;
 static const char *shot;                    /* a picture of the last frame is written here */
+static float shot_part = 1;                 /* and it is only so far on the way from the frame before */
 static int menu_at_end;
 static int was_menu;                        /* the button that closed it is not for the game */
-static float shot_part = 1;                 /* and it is only so far on the way from the frame before */
 static char *folder;
 static int no_window;
 static Uint64 next_frame;                   /* nanoseconds */
@@ -180,7 +180,7 @@ void events(void)
         mouse_moved(&e);
         if (e.type == SDL_EVENT_QUIT) {
             if (window)
-                settings_write_window();
+                menu_shown() ? settings_write() : settings_write_window();
             if (starting)
                 _Exit(0);                   /* the graphics driver may still be at work */
             quit_game();
@@ -277,9 +277,8 @@ static Uint64 one_picture(void)
     return refresh * (Uint64)turns;
 }
 
-/* Shows a frame for as long as it lasts, moving from the one before to it. The system and the driver now and then hold
- * things up for some milliseconds. Pictures that wait for the monitor cover that, so it isn't seen, and the clock must not
- * jump with it: things would go too far and come back */
+/* Shows a frame for as long as it lasts, moving from the one before to it. The clock doesn't follow short hold-ups of the
+ * system: waiting pictures hide those, and things would jump. */
 static void show_moving(int blanks)
 {
     static Sint64 off;                      /* how late it is, as a rule */
@@ -448,9 +447,9 @@ void frame_shown(int blanks)
         perf_add(TIME_GAME, game_from);
     else
         perf_pause();
+    rumble_frame();                         /* before a cheat fills the energy up */
     cheats_frame();
     render_new();
-    rumble_frame();
     events();
     menu();
 #ifdef PILOT
@@ -740,8 +739,11 @@ static int find_disc(const char *disc)
             "It is copied into the app. To change it later: settings, page Android.", NULL);
 #else
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Bulk Slash", "Please choose the image of your Bulk Slash disc: "
-            "Japanese or English, .chd, .cue, .iso or .bin.\n\nIt is remembered. To change it later, drop another one on "
+            "Japanese or English, best a .chd or .cue. With an .iso or a single .bin the title and the ending have no music.\n\nIt is remembered. To change it later, drop another one on "
             "this program.", NULL);
+#endif
+#if PHONE
+        phone_driver_pauses();              /* the driver isn't to blame if the player leaves now */
 #endif
         disc = ask_for_disc();
         if (!disc)
@@ -780,7 +782,7 @@ static void help(void)
 int main(int count, char **args)
 {
     const char *disc = NULL, *data = NULL;
-    int i, scale = 3, original = 0, wide = 0, high = 0, sized = 0;
+    int i, scale = 3, original = 0, wide = 0, high = 0, sized = 0, steered;
 
 #ifdef _WIN32
     if (!GetStdHandle(STD_OUTPUT_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {     /* started from a command line */
@@ -803,8 +805,9 @@ int main(int count, char **args)
     }
     find_folder(data);
     settings_read();
+    steered = settings.mouse;
     if (no_window || original)
-        settings = as_on_the_saturn;
+        settings_all(&as_on_the_saturn);
     if (PHONE)
         settings.full_screen = 1;
     for (i = 1; i < count; i++) {
@@ -812,7 +815,7 @@ int main(int count, char **args)
         if (!strcmp(a, "--no-window") || !strcmp(a, "--original"))
             continue;
         else if (!strcmp(a, "--modern"))
-            settings = modern;
+            settings_all(&modern);
         else if (!strcmp(a, "--data"))
             i++;
         else if (!strcmp(a, "--set"))
@@ -867,6 +870,9 @@ int main(int count, char **args)
         } else
             disc = a;
     }
+    settings_given();
+    if (settings.mouse && !steered)
+        input_mouse_buttons();
     SDL_SetAppMetadata("Bulk Slash", BULKSLASH_VERSION, "bulkslash");
     if (!SDL_Init(no_window ? 0 : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         fail("SDL can't start: %s", SDL_GetError());
@@ -877,7 +883,7 @@ int main(int count, char **args)
     }
     if (!no_window) {
         char path[2100];
-        SDL_snprintf(path, sizeof path, "%slog.txt", folder);
+        SDL_snprintf(path, sizeof path, "%slog.txt", save_folder());
         log_file = SDL_IOFromFile(path, "wb");
         log_line("Bulk Slash " BULKSLASH_VERSION ", %s, SDL %d, %d processors, video %s", SDL_GetPlatform(), SDL_GetVersion(), SDL_GetNumLogicalCPUCores(),
                  SDL_GetCurrentVideoDriver());
@@ -913,6 +919,9 @@ int main(int count, char **args)
         if (!window)
             fail("No window: %s", SDL_GetError());
     }
+#if PHONE
+    phone_driver_device();
+#endif
     log_line("window %d x %d", wide, high);
     if (!render_init(window, wide, high))
         fail("The window can't be drawn to: %s", SDL_GetError());

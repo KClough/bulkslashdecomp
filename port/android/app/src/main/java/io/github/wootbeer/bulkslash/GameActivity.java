@@ -93,7 +93,7 @@ public class GameActivity extends SDLActivity {
             started = true;
             crashed = LogFiles.newStart(this);
         }
-        LogFiles.note(this, "created" + (state == null ? "" : ", again") + ", " + getResources().getConfiguration());
+        LogFiles.note(this, "created" + (state == null ? "" : ", again") + ", " + shape(getResources().getConfiguration()));
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         fastestScreen();
@@ -101,6 +101,12 @@ public class GameActivity extends SDLActivity {
         if (crashed && !mBrokenLibraries) {
             offerLog();
         }
+    }
+
+    /** For the log: no more of it, since the whole has the mobile network and the language. */
+    private static String shape(Configuration c) {
+        return c.screenWidthDp + " x " + c.screenHeightDp + " dp, " + c.densityDpi + " dpi, orientation " + c.orientation
+                + ", keyboard " + c.keyboard + ", mode " + Integer.toHexString(c.uiMode);
     }
 
     /** Many handhelds stay at 60 Hz unless an app asks for more. */
@@ -190,7 +196,7 @@ public class GameActivity extends SDLActivity {
 
     @Override
     public void onConfigurationChanged(Configuration now) {
-        LogFiles.note(this, "changed, " + now);
+        LogFiles.note(this, "changed, " + shape(now));
         super.onConfigurationChanged(now);
     }
 

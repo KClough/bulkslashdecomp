@@ -1,9 +1,7 @@
-/* Smoother motion: pictures between two of the game's own.
+/* Smooth motion: draws pictures between two of the game's 30 a second.
  *
- * A stage makes 30 pictures a second. To show more, each thing that is drawn has to be known again in the next frame.
- * tools/translate.py puts a note before each call that draws: where in the game the call is and which of the objects,
- * shots, buildings... it is for. What was drawn under the same note a frame ago is the same thing, unless it jumped.
- * What wasn't there is moved as the camera moved. render.c then draws everything part of the way from there to here. */
+ * tools/translate.py puts a note before each call that draws: which call, and for which object. The same note in the next
+ * frame is the same thing. What wasn't there before moves as the camera does. */
 #include <math.h>
 #include <stdlib.h>
 #include "main.h"
@@ -47,6 +45,7 @@ typedef struct {
     u16 kind;
 } Note;
 static Note note, command_notes[MOST_COMMANDS];
+static u32 noted;                           /* so many of them may be in use */
 static u32 calls[DRAW_SITES + 2], tree_calls, tree;
 static int tree_age;
 
@@ -106,7 +105,7 @@ u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 plac
 
     drawn_by(site, kind, which, age);
     if (to > from && from < MOST_COMMANDS)
-        command_notes[from] = note;
+        command_notes[from] = note, noted = SDL_max(noted, from + 1);
     note.site = 0;
     if (extra) {
         sgl_drain();
@@ -116,7 +115,7 @@ u32 draw_sprite_by(int site, int kind, int which, int age, u32 routine, u32 plac
     return result;
 }
 
-void motion_commands(void) { memset(command_notes, 0, sizeof command_notes); }
+void motion_commands(void) { memset(command_notes, 0, noted * sizeof *command_notes), noted = 0; }
 
 static Thing *new_thing(const Note *n)
 {
@@ -544,8 +543,8 @@ int sky_seen(const Turning *t, float part, float *middle, float *horizon)
     return 1;
 }
 
-/* On the Saturn, what VDP1 draws is seen a frame later. So the game shows the ground and the sky a frame late as well.
- * Here nothing is late: this is the ground's table that the game would use in the next frame. Its memory stays as it is */
+/* The Saturn shows VDP1's picture a frame late, so the game sends the ground a frame late too. Here nothing is late: this is
+ * the table the game would send in the next frame. */
 static void read_ground(Turning *t)
 {
     enum { FROM = 0x06000000, SIZE = 0x100000 };
@@ -714,8 +713,8 @@ static void view_shown(Matrix to, float part)
             to[i][j] = cut ? now->view[i][j] : before->view[i][j] + (now->view[i][j] - before->view[i][j]) * part;
 }
 
-/* Where a dot of the screen is on the ground's picture: (m[0] * p) / (m[2] * p) and (m[1] * p) / (m[2] * p), with p = x, y, 1;
- * m[2] * p is less than 0 above the horizon. The ground is flat, at the height 0, and has a dot for 4 of the world's */
+/* From the screen to the ground's picture: (m[0] * p) / (m[2] * p) and (m[1] * p) / (m[2] * p), with p = x, y, 1.
+ * m[2] * p < 0 is above the horizon. The ground is flat, with a dot for every 4 units. */
 static int ground_from(const Matrix view, double m[3][3])
 {
     const double corner_x = stage_number == 4 || stage_number == 6 ? 0x1000 : 0, corner_z = corner_x != 0 ? 0x3000 : 0x4000;
@@ -859,14 +858,6 @@ void direction_of(float x, float y, float z, float to[3])
     to[0] = (float)(d[0] / far);
     to[1] = (float)(-d[1] / far);
     to[2] = (float)(d[2] / far);
-}
-
-float side_of(float x, float y, float z)
-{
-    float d[3];
-
-    direction_of(x, y, z, d);
-    return d[0];
 }
 
 float distance_of(float x, float y, float z)

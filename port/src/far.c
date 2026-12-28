@@ -1,11 +1,8 @@
-/* Objects and enemies farther away than on the Saturn.
+/* "Object distance": shows objects before the game makes them.
  *
- * The game makes an object when the player comes within two squares of its place in the stage's list; before that there
- * is none. It must stay so: what an enemy does begins when it is made. So this shows how an object will look when it is
- * made, where it will be. It is a picture: nothing hits it, it does nothing, and the radar and the game don't know it.
- *
- * How it looks the game says itself: it makes the object and runs it for two frames, and then all of its memory is put
- * back. Only what stands still at its place is shown. What flies or drives off would hang there, and isn't. */
+ * The game makes an object when the player is two squares from it, and an enemy starts to act then. That must stay, so this
+ * only draws a picture of it: the object is made and run for two frames, then the memory is put back.
+ * Only things that stand still are shown. */
 #include <math.h>
 #include "main.h"
 #include "../gen/stages.h"
@@ -13,7 +10,7 @@
 enum { SQUARE = 512, OBJECTS_MADE = 112, SITE = DRAW_SITES + 1, MODELS = 0x06094000, RAM = 0x06000000, LOW_RAM = 0x00200000,
        RAM_SIZE = 0x100000, STACK_SIZE = 0x4000, CHIP = 0x07FFFF00, CHIP_SIZE = 0x100 };
 /* in an object, and its size */
-enum { FLAGS = 0, NUMBER = 10, SHAPE = 13, RADIUS = 14, HIGH = 16, POSITION = 20, OFFSET = 44, SCALE = 68, ANGLE_Y = 90,
+enum { FLAGS = 0, NUMBER = 10, SHAPE = 13, RADIUS = 14, HIGH = 16, OFFSET = 44, SCALE = 68, ANGLE_Y = 90,
        AFTER = 97, HIDDEN = 100, MODEL = 102, FRAME = 104, MATRIX = 128, OBJECT = 240 };
 /* in the list: 257 numbers, then for each its kind, strength, x, y, z, argument, number (and in this the room) */
 enum { COUNT = 512, PLACES = 514, PLACE = 14, MOST = 512, PARTS = 8 };

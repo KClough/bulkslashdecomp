@@ -31,9 +31,9 @@ static int read_save(u32 name)
 
     path_of(path, sizeof path, name);
     all = SDL_LoadFile(path, &size);
-    if (!all)
-        return -1;
     memset(data, 0, sizeof data);
+    if (!all)
+        return SDL_GetPathInfo(path, NULL) ? -2 : -1;       /* there, but another program has it: don't take its place */
     memcpy(data, all, SDL_min(size, sizeof data));
     SDL_free(all);
     n = (u32)data[28] << 24 | (u32)data[29] << 16 | (u32)data[30] << 8 | data[31];

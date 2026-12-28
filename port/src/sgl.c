@@ -1,8 +1,5 @@
-/* What Sega's SGL does each frame, and its models and sprites.
- *
- * On the Saturn SGL leaves commands in a buffer for the second CPU, which turns the models' points, lights and sorts
- * their polygons, and writes commands for the graphics chip VDP1. Its routines that leave the commands are kept as they
- * are; what the second CPU does is done here, with exact corners instead of whole pixels, for render.c to draw. */
+/* What SGL did on the Saturn's second CPU: turns, lights and sorts the models' polygons, for render.c to draw. SGL's routines
+ * that leave the commands for it are kept as they are. */
 #include <math.h>
 #include <stdlib.h>
 #include "port.h"
@@ -566,7 +563,7 @@ static u32 run(u32 address, int count, u32 a, u32 b)
     u32 args[2];
     args[0] = a;
     args[1] = b;
-    return sh2_run(address, 0, count, args);
+    return sh2_run(address, count, args);
 }
 
 /* What SGL's interrupt does at the start of the vertical blank */

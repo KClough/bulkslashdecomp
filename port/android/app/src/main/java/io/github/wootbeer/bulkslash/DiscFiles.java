@@ -43,13 +43,16 @@ final class DiscFiles {
         if (image == null) {
             throw new IOException("Please choose a .chd, .cue, .iso or .bin");
         }
+        if (image.toLowerCase(Locale.ROOT).endsWith(".cue") && names.length < 2) {
+            throw new IOException("Please choose the .cue together with all of its .bin files (press long to choose several)");
+        }
         delete(next);
         if (!next.mkdirs()) {
             throw new IOException("Nothing can be written in the app's storage");
         }
         if (all > 0 && next.getUsableSpace() < all + (64L << 20)) {
             delete(next);
-            throw new IOException("Not enough free space: the disc needs " + (all >> 20) + " MB");
+            throw new IOException("Not enough free space: the disc needs " + (all >> 20) + " MB" + (disc.exists() ? ", beside the one that is there" : ""));
         }
         AlertDialog[] window = new AlertDialog[1];
         activity.runOnUiThread(() -> window[0] = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)

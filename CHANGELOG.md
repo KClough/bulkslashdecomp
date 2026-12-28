@@ -1,0 +1,32 @@
+# Changelog
+
+## [1.0.0] - 2026-12-28
+
+First release. Compared with the Saturn original:
+
+### Added
+- Windows, Linux / Steam Deck and Android versions, for the Japanese disc or the English patch 1.001.
+- Widescreen (16:10, 16:9, 21:9, 32:9 or any window), with the HUD at the sides.
+- Resolutions up to 8K, anti-aliasing, and Auto resolution to keep the framerate up.
+- Smooth motion at the display's framerate. The original runs at 30 fps in the stages.
+- Field of view, and view distance for buildings, objects and enemies.
+- Glow, light from explosions, ambient occlusion, water and floor reflections, motion blur, smooth transparency.
+- Smooth or redrawn textures, smoother movies, sharpening, TV colors, scan lines, brightness, contrast, gamma and saturation.
+- All sound effects at once, 5.1, 7.1 and headphones, echo, deep bass, clear sound, night mode, separate volumes.
+- Remappable keyboard, mouse and controller, mouse steering, stick swap and invert, rumble.
+- Android: touch controls, custom GPU drivers, Share log.
+- Cheats: energy, time, weapons, stronger shots.
+- Restart and Quit in the menu, Original and Modern presets, FPS counter, command line options.
+
+### Changed
+- Modern controls by default: left and right turn the plane, L and R slide it. Controls > Control style has the original.
+- The picture is drawn at the window's resolution.
+- Saves are files next to the program instead of the Saturn's memory.
+
+### Fixed
+- The ground and sky were shown a frame late.
+- Sound effects cut each other off (Effects at once: All).
+- The ground jumped while jumping and flying (Smooth motion).
+- The distant ground flickered (Distant ground: Calm).
+- Uneven movement in the movies (Film motion).
+- A damaged save was deleted. It is now kept as a `.damaged` file.

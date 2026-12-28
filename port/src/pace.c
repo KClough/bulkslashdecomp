@@ -1,9 +1,7 @@
-/* How many pictures the card is asked for, and how fine they are.
+/* Keeps an even pace: a thread measures how long the card takes for each picture.
  *
- * A thread waits for the card to be done with each picture and takes the time; the game never waits for that. When a picture
- * takes longer than the monitor shows one, some would be seen for one of its turns and some for two, which looks like
- * stutter. So first the picture is drawn with fewer lines, but never fewer than the window has, and if that isn't enough
- * each picture stays for two turns (or three), always as many. */
+ * If it is too slow for the monitor, the resolution goes down first, but not below the window's. If that isn't enough, each
+ * picture stays for two or three turns, always the same number, so it doesn't stutter. */
 #include <math.h>
 #include "main.h"
 #include "phone.h"

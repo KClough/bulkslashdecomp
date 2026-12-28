@@ -1,7 +1,5 @@
-/* More to see than on the Saturn: a wide picture, a longer view, the panels at the sides.
- *
- * The game is not to notice: what it decides by what is on the screen (an enemy out of sight can't be aimed at) stays
- * as it was, for a screen of 320 dots. */
+/* Wide pictures, field of view, view distance, and the panels at the sides. What the game itself decides by what is on the
+ * screen stays as it was, for 320 dots. */
 #include <math.h>
 #include "main.h"
 #include "../gen/stages.h"
@@ -181,8 +179,8 @@ static s32 ball_on_screen(u32 place, u32 size, int more, int down)
     return at[2] - (s32)near;
 }
 
-/* The same for the wide picture, but by where its edges really are, and also for what lies beside or partly behind the
- * camera. What is drawn between two frames was on the way from the last one: so there is some room at the edges */
+/* The same for the wide picture, by its real edges and also for what is beside the camera. With some room, for the pictures
+ * between two frames */
 s32 ball_seen(u32 place, int radius)
 {
     enum { ROOM = 40 };
@@ -270,9 +268,8 @@ static int ours;
 void before_map(void) { ours = stage_number >= 0 && (more_to_see() || farther()); }
 int map_is_ours(void) { return ours; }
 
-/* The stage's draw_map looks at 9 by 9 squares, by a table of what a screen of 320 dots shows. This looks at all that
- * are near enough. The stage's own runs too, but nothing of it is shown: the game reads some variables that it never
- * set (a beam's place in stage 2), and gets what other routines left on the stack. */
+/* The stage's draw_map looks at 9 by 9 squares, this at all that are near enough. The stage's own still runs, unseen: the
+ * game reads some variables it never set, and gets what other routines left on the stack. */
 u32 draw_wide_map(void)
 {
     const u32 view = stage_number >= 0 ? stage_place(VIEW_MATRIX) : 0;

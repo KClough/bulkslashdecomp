@@ -26,6 +26,7 @@ android {
     namespace = "io.github.wootbeer.bulkslash"
     compileSdk = 35
     ndkVersion = "28.2.13676358"
+    enableKotlin = false
 
     defaultConfig {
         applicationId = "io.github.wootbeer.bulkslash"

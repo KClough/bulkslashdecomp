@@ -62,6 +62,8 @@ void settings_text(char *text, size_t size);    /* as in settings.txt */
 void settings_read(void);
 void settings_write(void);
 void settings_write_window(void);     /* only its size and full screen: the rest may be from the command line */
+void settings_all(const Settings *s);
+void settings_given(void);
 int settings_option(const char *name, const char *value);       /* --NAME VALUE; how many of both were used, 0: no such name */
 void settings_help(void);
 void settings_set(const char *text);  /* lines of NAME VALUE */

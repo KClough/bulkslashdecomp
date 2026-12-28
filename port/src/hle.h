@@ -107,6 +107,5 @@ u32 CPK_GetPlayStatus(u32 movie);
 u32 CPK_IsDispTime(u32 movie);
 u32 CPK_CompleteDisp(u32 movie);
 u32 CPK_VblIn(void);
-/* backup.c: saves, called through the BIOS's table */
 
 #endif

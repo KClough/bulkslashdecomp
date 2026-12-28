@@ -1,7 +1,5 @@
-/* The Saturn's memory, as the game's C sees it: 32-bit addresses, the high byte first.
- *
- * All of the 128 MB that its processors can address is one piece (only the pages used take up real memory), so an
- * address needs no looking up. Bits 27-31 only chose how the cache was used. */
+/* The Saturn's memory: 32-bit addresses, high byte first, in one block of 128 MB (only used pages take up real memory).
+ * Bits 27-31 only chose how the cache was used. */
 #ifndef MEMORY_H
 #define MEMORY_H
 

@@ -32,12 +32,12 @@ enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS,
        ON_PHONE, ON_TOUCH,
 #endif
        ABOUT, MAIN, PAGES, NOWHERE };
-enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN, 
+enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN,         /* a phone's picture always fills the screen */
 #if PHONE
        FINGERS = ON_TOUCH };
 #else
        FINGERS = NOWHERE };
-#endif         /* a phone's picture always fills the screen */
+#endif
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
 static const char *const touches[] = { "Automatic", "Always", "Off" };
 static const char *const touch_sticks[] = { "Floating", "Fixed" };
@@ -162,7 +162,7 @@ static const Line lines[] = {
 };
 enum { LINES = SDL_arraysize(lines), LINKS = MAIN };
 enum { SATURN = LINKS, MODERN, RESTART, QUIT, LEAVE, MAIN_ROWS };      /* what the first list has after the links */
-/* The first list leads to a page for each subject, which ends with the way back */
+/* The first list leads to a page for each subject */
 static int shown, page = MAIN, line;
 static int sure, restarts, quits;   /* sure: Restart or Quit was pressed once: that line */
 static int slot, asking;            /* on the page of the buttons: which of a button's places; what is pressed next goes there */
@@ -440,6 +440,23 @@ void settings_write(void)
         fprintf(stderr, "bulkslash: the settings can't be kept: %s\n", SDL_GetError());
 }
 
+static int given_full_screen;
+
+/* After the command line: what it says is only for this time */
+void settings_given(void) { given_full_screen = settings.full_screen; }
+
+/* --original, --modern: all but the window */
+void settings_all(const Settings *s)
+{
+    const Settings was = settings;
+
+    settings = *s;
+    settings.full_screen = was.full_screen;
+    settings.window_width = was.window_width;
+    settings.window_height = was.window_height;
+}
+
+/* The window's size and full screen are kept at once, the rest when the menu closes */
 void settings_write_window(void)
 {
     const Settings now = settings;
@@ -449,7 +466,8 @@ void settings_write_window(void)
     settings_read();
     settings.window_width = now.window_width;
     settings.window_height = now.window_height;
-    settings.full_screen = now.full_screen;
+    if (now.full_screen != given_full_screen)
+        settings.full_screen = now.full_screen;
     settings_write();
     settings = now;
     SDL_memcpy(bound, keys, sizeof keys);
@@ -591,6 +609,7 @@ static void press(void)
     }
 #if PHONE
     if (page == ON_TOUCH && line == rows() - 3) {
+        touch_let_go();
         moving = 1;
         return;
     }
@@ -629,7 +648,7 @@ static void press(void)
             close();
         }
         sure = sure == line ? 0 : line;
-    } else if (page == MAIN && line != LEAVE) {
+    } else if (page == MAIN) {
         if (!fingered || sure == line)
             preset(line == SATURN ? &as_on_the_saturn : &modern);
         sure = fingered && sure != line ? line : 0;         /* a finger slips easily */
@@ -923,6 +942,13 @@ static void show_line(void)
         scroll_to(y + TALL + 2 - high);
 }
 
+/* "Press again" is only for the line that asked */
+static void settle(void)
+{
+    if ((page != MAIN && page <= CHEATS) || line != sure)
+        sure = 0;
+}
+
 /* What the pad's cross, its stick and the arrow keys do */
 static void go(int x, int y)
 {
@@ -935,8 +961,7 @@ static void go(int x, int y)
     else if (x)
         change(x);
     show_line();
-    if ((page != MAIN && page < CHEATS + 1) || line != sure)
-        sure = 0;
+    settle();
 }
 
 /* The cross goes on while it is held, and the stick does the same as the cross. Words don't go on: they would run by */
@@ -985,8 +1010,12 @@ int menu_event(const SDL_Event *e)
     const int was_finger = fingered;
     int up = 0, down = 0, left = 0, right = 0, yes = 0, no = 0, open = 0, clear = 0;
 
-    if (shown && asking)
-        return answer(e);
+    if (shown && asking) {
+        const int used = answer(e);
+        if (!asking)
+            way_since = 0;                  /* the cross that was chosen doesn't move the line too */
+        return used;
+    }
 #if PHONE
     if (shown && moving) {
         if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
@@ -1033,8 +1062,7 @@ int menu_event(const SDL_Event *e)
                          e->type == SDL_EVENT_MOUSE_WHEEL)) {
         no = mouse(e);
         if (!no) {
-            if ((page != MAIN && page < CHEATS + 1) || line != sure)
-                sure = 0;
+            settle();
             return 1;
         }
     } else if (shown && (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
@@ -1045,8 +1073,7 @@ int menu_event(const SDL_Event *e)
             return 1;
         }
         finger(e);
-        if ((page != MAIN && page < CHEATS + 1) || line != sure)
-            sure = 0;
+        settle();
         return 1;
     } else
         return 0;
@@ -1075,8 +1102,7 @@ int menu_event(const SDL_Event *e)
     else if (clear && page == ON_PAD && line < BUTTONS)
         input_bind(line, slot, 0);
     show_line();
-    if ((page != MAIN && page < CHEATS + 1) || line != sure)
-        sure = 0;
+    settle();
     return 1;
 }
 
@@ -1278,8 +1304,6 @@ static void write_hint(void)
 
     if (page == MAIN)
         SDL_snprintf(text, sizeof text, "%s: open     %s: close", yes, no);
-    else if (page == ABOUT)
-        SDL_snprintf(text, sizeof text, "%s: open     %s: back", yes, no);
     else if (page == ON_PAD)
         SDL_snprintf(text, sizeof text, "%s: set  %s: none  %s: back", yes, padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_WEST) : "Del", no);
     else

@@ -1,10 +1,8 @@
-/* Sound: what the game asks Sega's driver for, the voices, and the way to the loudspeakers.
+/* Sound: Sega's driver, the voices, and the output.
  *
- * The driver itself comes from the player's disc and runs on the 68000 in m68k.c, with the sound chip in scsp.c. The
- * game leaves commands of 16 bytes for it in the sound memory. Each picture the game shows is followed by as much
- * sound as it lasts. */
+ * The driver runs from the player's disc on the 68000 in m68k.c, with the sound chip in scsp.c. The game leaves commands of
+ * 16 bytes in the sound memory. Each picture gets as much sound as it lasts. */
 #include <math.h>
-#include <stdlib.h>
 #include "main.h"
 #include "scsp.h"
 #include "room.h"
@@ -288,10 +286,12 @@ static void read_music(s16 *to, int samples)
 
     while (samples) {
         if (!music_left) {
-            if (music_at >= music_end || !disc_read_raw(music_at, music)) {
+            if (music_at >= music_end) {
                 memset(to, 0, (size_t)samples * 4);
                 return;
             }
+            if (!disc_read_raw(music_at, music))        /* damaged, or an .iso: silence, and on to the next */
+                memset(music, 0, sizeof music);
             music_at++;
             music_left = SECTOR_FRAMES;
             for (i = 0; i < SECTOR_FRAMES * 2; i++)

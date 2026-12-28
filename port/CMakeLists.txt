@@ -13,6 +13,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+if(NOT MSVC)            # no folders of the one who builds it in the program
+    add_compile_options(-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/..=.)
+endif()
+
 find_package(SDL3 CONFIG QUIET)
 if(NOT SDL3_FOUND)
     include(FetchContent)
@@ -43,6 +47,7 @@ if(ANDROID)
     target_link_libraries(bulkslash PRIVATE adrenotools dl)
     # as on a PC: char has a sign, and what is multiplied and added is rounded twice
     target_compile_options(bulkslash PRIVATE -fsigned-char -ffp-contract=off)
+    target_link_options(bulkslash PRIVATE -Wl,--strip-debug)        # the names of the routines stay, for reports of crashes
 else()
     add_executable(bulkslash ${OURS} ${GAME})
 endif()

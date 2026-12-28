@@ -1,6 +1,6 @@
 #version 450
-/* For phones: "Drawn" worked out once for each dot of the layers (see drawn.glsl), not for each of the screen. The layers' dots are
- * in a texture; for each quarter of a dot this says whether an edge cuts its corner and how: four bits */
+/* For phones: finds the "Drawn" edges once per dot of the layers (see drawn.glsl). Output: four bits per quarter of a dot,
+ * whether an edge cuts its corner and how */
 layout(location = 0) out vec2 edges_out;    /* the quarters at the top: left in the low bits, right in the high ones; those below */
 layout(set = 2, binding = 0) uniform sampler2D dots;
 layout(set = 3, binding = 0) uniform Part { ivec4 part; };     /* where this layer is in it, how large less 1: it goes around */

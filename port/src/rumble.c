@@ -22,7 +22,7 @@ static float low, high;             /* what was sent last */
 static Uint64 until;
 static int energy_before = -1;
 
-void rumble(float l, float h, int milliseconds)
+static void rumble(float l, float h, int milliseconds)
 {
     const float part = settings.rumble == 1 ? 0.5f : 1.0f;
     int i, first = 0;
@@ -86,6 +86,6 @@ void rumble_frame(void)
         const float hit = SDL_min(0.35f + (float)(energy_before - energy) / 400, 1.0f);
         rumble(hit, hit * 0.8f, energy ? 150 + (int)(hit * 150) : 900);
     }
-    energy_before = energy;
+    energy_before = settings.energy_stays && energy > 0 ? 4096 : energy;       /* cheats.c fills it up */
     send();
 }

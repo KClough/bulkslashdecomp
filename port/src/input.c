@@ -231,7 +231,7 @@ static int axis_of(int axis)
 
 static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFlags mouse)
 {
-    if (code <= 0 || code >= CODES)
+    if (code <= 0 || code >= CODES || (code == SDL_SCANCODE_RETURN && SDL_GetModState() & SDL_KMOD_ALT))      /* full screen */
         return 0;
     if (SDL_GetTicks() < tapped_until[code])
         return 1;
@@ -252,9 +252,8 @@ static int pressed(int code, const bool *keys, int key_count, SDL_MouseButtonFla
     }
 }
 
-/* Modern controls. In the game's first layout left and right move the plane sideways, and L and R turn it. Here left and
- * right turn it, and L and R move it; as the robot, left and right step aside and L and R turn. That is so with each of the
- * game's layouts. With the mouse to turn the plane, the keys for left and right are free to move it, as in a shooter. */
+/* Modern controls, the same with each of the game's layouts: left and right turn the plane and L and R slide it; as the
+ * robot, left and right step aside and L and R turn. With mouse steering the keys for left and right slide the plane. */
 static u16 modern_buttons(u16 pressed, int move)
 {
     const u32 step[2] = { A_button_robot_left, A_button_robot_right }, turn[2] = { A_button_robot_turn_left, A_button_robot_turn_right };

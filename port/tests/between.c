@@ -1,6 +1,5 @@
-/* Leaves out every second picture of a film, and lets between.c draw it: between FILM [N OUT.ppm]. Says how far that is from
- * the real one (dB, more is better), next to only mixing both, and showing the one before again. N: that one is written:
- * the one before, ours, the real one, the one after */
+/* Leaves out every second picture of a film, lets between.c draw it, and says how close it is (dB, more is better), next to
+ * mixing both and to repeating the one before: between FILM [N OUT.ppm]. N: writes that one: before, ours, real, after */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

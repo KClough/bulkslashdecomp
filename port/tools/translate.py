@@ -365,7 +365,7 @@ class Routine:
             return v
         t = self.temp()
         first.append(f'{t} = {self.raw(v)}')
-        return Value(cast(v.type, t, True), v.type)
+        return Value(cast(v.type, t), v.type)
 
     def ordered(self, values, first):
         """C leaves open what is worked out first; the game's compiler went from left to right, calls included"""
@@ -404,7 +404,7 @@ class Routine:
             return Value(literal(c, t), t, const=signed(c) if t == S32 else c)
         if v.type == t and not (t[0] == 'i' and t[1] < 4 and not v.code.startswith(('r8', 'r16'))):
             return v
-        return Value(cast(t, paren(v.code), v.type != FLOAT), t, v.call)
+        return Value(cast(t, paren(v.code)), t, v.call)
 
     def lvalue(self, n):
         """('var', name, type) or ('mem', address, type, call)"""
@@ -532,14 +532,14 @@ class Routine:
                 return self.store(l, self.binary(op, now, one))
             t = self.temp()
             s = self.store(l, self.binary(op, now, one))
-            return Value(f'({t} = {self.raw(now)}, {s.code}, {cast(l[2], t, True)})', l[2], True)
+            return Value(f'({t} = {self.raw(now)}, {s.code}, {cast(l[2], t)})', l[2], True)
         a, t = self.temp(), self.temp()
         l2 = ('mem', a, l[2], False)
         now = self.rvalue(l2)
         s = self.store(l2, self.binary(op, now, one))
         if not after:
             return Value(f'({a} = {l[1]}, {s.code})', l[2], True)
-        kept = Value(cast(l[2], t, True), l[2])
+        kept = Value(cast(l[2], t), l[2])
         s = self.store(l2, self.binary(op, kept, one))
         return Value(f'({a} = {l[1]}, {t} = {self.raw(now)}, {s.code}, {kept.code})', l[2], True)
 
@@ -672,7 +672,7 @@ class Routine:
             code = f'last = {code}'
         if t[0] == 'v':
             return Value(code, U32, True)
-        return Value(code if t == U32 else cast(t, code, True), t, True)
+        return Value(code if t == U32 else cast(t, code), t, True)
 
     # ---- statements
 
@@ -872,7 +872,7 @@ def ctype(t):
     return 'u32'
 
 
-def cast(t, code, plain):
+def cast(t, code):
     return f'({ctype(t)}){paren(code)}'
 
 
@@ -912,7 +912,7 @@ class Generator:
         self.names = names
         self.by = {p: {n: a for a, n in names[p].items()} for p in names}
         self.hw = {n: a for a, n in hardware.items()}
-        self.files, self.has = {}, {}
+        self.has = {}
         for p in modules.FILES:
             self.has[p] = {}
             for path in sorted(glob.glob(os.path.join(MATCH, p, '*.c'))):
@@ -1093,7 +1093,6 @@ class Generator:
                         falls.append((len(out), a, n, p, q, f, where, r.returns != VOID))
                 except Error as e:
                     errors.append(f'{p}/{n} ({os.path.relpath(f.path, MATCH)}): {e}')
-                    self.routines[p][a] = (n, q, b)
                     count = self.arity[p, n]
                     ps = ', '.join(f'u32 a{i}' for i in range(count)) or 'void'
                     text = f'u32 {self.label(p, n)}({ps})\n{{\n    return not_translated("{p}_{n}");\n}}\n'

@@ -79,7 +79,7 @@ void phone_forget_disc(void)
 /* ---- Vulkan drivers: gpu_drivers/NAME/ has the files, and library.txt says which of them it is ---- */
 
 static char wanted[DRIVER_NAME], in_use[DRIVER_NAME];
-static int wanted_read, tried, starts_again;
+static int wanted_read, tried, starts_again, replaced;    /* replaced: the one in use was installed anew */
 static SDL_Mutex *lock;
 static char picked[2048], said[200];        /* picked: by the system's window, on its own thread */
 
@@ -180,13 +180,14 @@ void phone_events(void)
         SDL_strlcpy(said, "It can't be installed", sizeof said);
     else if (!SDL_strncmp(answer, "ok:", 3)) {
         phone_driver_choose(answer + 3);
+        replaced = 1;
         SDL_strlcpy(said, "Installed. Restart the game to use it", sizeof said);
     } else
         SDL_snprintf(said, sizeof said, "Not installed: %s", SDL_strncmp(answer, "error:", 6) ? answer : answer + 6);
     log_line("driver: %s (%s)", said, answer);
 }
 
-int phone_driver_waits(void) { return SDL_strcmp(phone_driver(), in_use) != 0; }
+int phone_driver_waits(void) { return SDL_strcmp(phone_driver(), in_use) || (replaced && in_use[0]); }
 
 void phone_start_again(void) { starts_again = 1; }
 
@@ -253,13 +254,18 @@ void phone_driver_device(void)
         gpu_driver_guard_begin(trying);
 }
 
-void phone_driver_works(void)
+void phone_driver_pauses(void)
 {
     char trying[2100];
 
     guard(trying, sizeof trying);
     if (tried)
         gpu_driver_guard_end(trying);
+}
+
+void phone_driver_works(void)
+{
+    phone_driver_pauses();
     tried = 0;
 }
 
@@ -279,12 +285,14 @@ int phone_full_speed(int on)
     return 1;
 }
 
-/* It isn't to stay so when the app isn't seen: this comes at once, also while the game stands still */
+/* The app isn't seen any more. This comes at once, also while the game stands still */
 static bool SDLCALL leaves(void *unused, SDL_Event *e)
 {
     (void)unused;
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_TERMINATING)
         phone_full_speed(0);
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && menu_shown())
+        settings_write();                   /* the app may be swiped away */
     return true;
 }
 

@@ -14,7 +14,6 @@ void scsp_power(int on);                                /* starts the driver fro
 void scsp_run(s16 *out, int samples, const s16 *cd);
 int scsp_fine(int on);                                  /* between samples a curve, not a line; 1: it was otherwise */
 float scsp_level(void);                                 /* 0 to 1: the volume of all */
-int scsp_playing(void);                                 /* how many voices sound, for tests */
 
 /* Another chip, as this one is now. The calls above are then for the one in use; 0: the first again */
 typedef struct Chip Chip;

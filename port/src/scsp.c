@@ -1,7 +1,6 @@
 /* The Saturn's sound chip (SCSP): 32 voices that play samples or modulate each other, an effect processor, timers.
  * Written from what is known of the hardware; envelopes and tables follow Yamaha's figures. */
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include "m68k.h"
 #include "scsp.h"
@@ -11,7 +10,7 @@ enum { ATTACK, DECAY_1, DECAY_2, RELEASE };
 enum { INT_DMA = 1 << 4, INT_CPU = 1 << 5, INT_TIMER = 1 << 6, INT_SAMPLE = 1 << 10 };
 
 typedef struct {
-    int on, stage, backwards, released;
+    int on, stage, backwards;
     u32 place;                      /* samples from the start, 20.12 */
     float level;                    /* attenuation: 0 to 1023, 3/32 dB each */
     u32 wave;                       /* of the slow oscillator, 0 to 1 in 32 bits */
@@ -542,15 +541,6 @@ float scsp_level(void)
     const int less = 15 - (REG(0x400) & 15);            /* 3 dB each */
 
     return less == 15 ? 0 : ldexpf(less & 1 ? 0.7079f : 1, -(less / 2));
-}
-
-int scsp_playing(void)
-{
-    int n, count = 0;
-
-    for (n = 0; n < VOICES; n++)
-        count += chip->voices[n].on;
-    return count;
 }
 
 void scsp_run(s16 *out, int samples, const s16 *cd)

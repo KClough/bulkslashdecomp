@@ -12,7 +12,7 @@
 #if PHONE
 #include <SDL3/SDL.h>
 
-enum { DRIVERS = 6, DRIVER_NAME = 49 };
+enum { DRIVERS = 16, DRIVER_NAME = 49 };
 
 const char *phone_disc(const char *chosen);         /* copies what was chosen, a line each, into the app; the image, or NULL and SDL_GetError() */
 void phone_forget_disc(void);                       /* the next start asks again */
@@ -30,6 +30,7 @@ void phone_events(void);
 void phone_driver_load(void);                       /* before the graphics card is looked for */
 void phone_driver_device(void);                     /* now it is */
 const char *phone_card(const char *name);           /* what the graphics card is called: other drivers are for Adreno only */
+void phone_driver_pauses(void);                     /* until phone_driver_device() a player who leaves doesn't count against it */
 void phone_driver_works(void);                      /* pictures are shown */
 
 int phone_full_speed(int on);                       /* the card doesn't save power then, where it can be told. 1: that is new */

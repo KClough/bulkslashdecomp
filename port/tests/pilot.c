@@ -1,7 +1,6 @@
-/* Plays stages by itself, for tests: cmake -DPILOT=ON, then  bulkslash --pilot STAGE ...
- *
- * It goes from target to target, and hits what the game lists for the player's shots as they would (hits.c). Energy and
- * time don't run out. All the rest is left to the game: what an enemy does, what a stage asks for, its boss, its end. */
+/* Plays stages by itself, for tests: cmake -DPILOT=ON, then bulkslash --pilot STAGE ...
+ * It flies from target to target and hits what the player's shots could hit. Energy and time don't run out. The rest is up
+ * to the game. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "../src/main.h"

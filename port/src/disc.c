@@ -4,6 +4,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "port.h"
+#include "game.h"
 #include "chd.h"
 
 #ifdef _WIN32
@@ -168,7 +169,7 @@ static int read_folder(void)
     for (s = 0; s * DATA < size; s++) {
         if (!disc_read(first + s, d))
             return 0;
-        for (p = 0; p < DATA && d[p]; p += d[p]) {
+        for (p = 0; p + 48 <= DATA && d[p]; p += d[p]) {
             DiscFile *f = &disc_files[disc_file_count];
             int i;
             if (disc_file_count == 64)
@@ -198,11 +199,20 @@ static int same(const char *a, const char *b)
     return *a == *b;
 }
 
+/* A .cue can name its .bin in an old Japanese encoding: then the .bin with the .cue's own name */
+static int beside_cue(const char *path)
+{
+    char name[2100];
+
+    snprintf(name, sizeof name, "%.*s.bin", (int)(ending(path) - path), path);
+    return add_image(name);
+}
+
 int disc_open(const char *path, char *why, int size)
 {
     u8 head[16];
     char line[1024], name[2100];
-    int i;
+    int i, k, all = 1;
 
     while (image_count)
         fclose(images[--image_count].f);
@@ -216,12 +226,17 @@ int disc_open(const char *path, char *why, int size)
             slash = strrchr(path, '\\');
 #endif
         while (f && fgets(line, sizeof line, f)) {
-            char *a = strchr(line, '"'), *b = a ? strchr(a + 1, '"') : 0;
-            if (!strstr(line, "FILE") || !b)
+            char *a = strstr(line, "FILE "), *b;
+            if (!a)
+                continue;
+            b = strchr(a, '"');
+            a = b ? b + 1 : a + 5;
+            b = strrchr(a, b ? '"' : ' ');              /* FILE "a name.bin" BINARY, or without the quotes */
+            if (!b)
                 continue;
             *b = 0;
-            snprintf(name, sizeof name, "%.*s%s", slash ? (int)(slash + 1 - path) : 0, path, a + 1);
-            if (!add_image(name)) {
+            snprintf(name, sizeof name, "%.*s%s", slash ? (int)(slash + 1 - path) : 0, path, a);
+            if (!add_image(name) && (image_count || !beside_cue(path))) {
                 snprintf(why, (size_t)size, "%s can't be opened", name);
                 fclose(f);
                 return 0;
@@ -259,9 +274,13 @@ int disc_open(const char *path, char *why, int size)
         snprintf(why, (size_t)size, "%s is not an image of the disc", path);
         return 0;
     }
-    for (i = 0; i < disc_file_count; i++)
-        if (!strcmp(disc_files[i].name, "1ST.BIN"))
-            return 1;
+    for (k = 0; k < program_count; k++) {
+        for (i = 0; programs[k].file && i < disc_file_count && strcmp(disc_files[i].name, programs[k].file); i++)
+            ;
+        all &= !programs[k].file || i < disc_file_count;
+    }
+    if (all)
+        return 1;
     snprintf(why, (size_t)size, "%s is another game's disc", path);
     return 0;
 }

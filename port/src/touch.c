@@ -1,8 +1,7 @@
-/* Controls on the screen, for phones without a pad: a stick under the left thumb, wherever that comes down, buttons under the
- * right one, and what is drawn over the rest of the right side turns the machine as the mouse does. FIRE can be held and
- * drawn too. render.c draws the parts, each of which is a small picture made here.
+/* Touch controls: a stick, buttons, and steering by drawing a finger over the rest of the screen (through mouse.c). FIRE
+ * steers too. render.c draws the parts.
  *
- * With a pad they are hidden. Some phones report a pad that isn't one, so a touch brings them back until the pad says something. */
+ * They are hidden while a pad is used. A touch brings them back, since some phones report a pad that isn't one. */
 #include <math.h>
 #include "main.h"
 #include "input.h"
@@ -89,9 +88,13 @@ static void lay_out(void)
 void touch_begin(SDL_Window *w) { window = w; }
 
 /* Nothing is held any more */
+static int placed = -1, placing;            /* which part a finger puts elsewhere */
+
 void touch_let_go(void)
 {
     SDL_zeroa(fingers);
+    placed = -1;
+    placing = 0;
     tapped = 0;
     steered = 0;
 }
@@ -232,42 +235,41 @@ int touch_event(const SDL_Event *e)
 int touch_place(const SDL_Event *e)
 {
     static SDL_FingerID id;
-    static int what = -1, down;
     static float from_x, from_y;
     float x, y, nearest = 1.25f;
     int i;
 
     touch_at(e, &x, &y);
-    if (e->type == SDL_EVENT_FINGER_DOWN && !down) {
-        down = 1;
+    if (e->type == SDL_EVENT_FINGER_DOWN && !placing) {
+        placing = 1;
         id = e->tfinger.fingerID;
-        what = -1;
+        placed = -1;
         for (i = 0; i <= STICK; i++) {
             const float far = hypotf(x - spots[i].x, y - spots[i].y) / (spots[i].size / 2);
             if (far < nearest) {
                 nearest = far;
-                what = i;
+                placed = i;
             }
         }
-        if (what >= 0) {
-            from_x = x - spots[what].x;
-            from_y = y - spots[what].y;
+        if (placed >= 0) {
+            from_x = x - spots[placed].x;
+            from_y = y - spots[placed].y;
         }
-    } else if (down && id == e->tfinger.fingerID) {
+    } else if (placing && id == e->tfinger.fingerID) {
         if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
-            down = 0;
-            i = what;
-            what = -1;
+            placing = 0;
+            i = placed;
+            placed = -1;
             return i < 0 && e->type == SDL_EVENT_FINGER_UP;
         }
-        if (what >= 0) {                    /* by as much as it is away from where it is now */
-            const float way = settings.touch_swapped && what != MENU && what != PAUSE ? -1 : 1;
-            int *moved = settings.touch_moved[what];
-            const float half = spots[what].size / 2;
+        if (placed >= 0) {                    /* by as much as it is away from where it is now */
+            const float way = settings.touch_swapped && placed != MENU && placed != PAUSE ? -1 : 1;
+            int *moved = settings.touch_moved[placed];
+            const float half = spots[placed].size / 2;
             x = SDL_clamp(x - from_x, half, width - half);
             y = SDL_clamp(y - from_y, half, height - half);
-            moved[0] += (int)lroundf((x - spots[what].x) * way * 1000 / height);
-            moved[1] += (int)lroundf((y - spots[what].y) * 1000 / height);
+            moved[0] += (int)lroundf((x - spots[placed].x) * way * 1000 / height);
+            moved[1] += (int)lroundf((y - spots[placed].y) * 1000 / height);
             lay_out();
         }
     }

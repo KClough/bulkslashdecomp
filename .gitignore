@@ -29,7 +29,20 @@ port/gen/
 # Android
 port/android/.gradle/
 port/android/local.properties
-port/android/keystore.properties
 port/android/app/.cxx/
-*.jks
 *.apk
+*.aab
+
+# keys: never committed
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.b64
+
+# what the game writes when run from here
+/data/
+*.bup
+*.log

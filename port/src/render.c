@@ -1,8 +1,7 @@
-/* The picture, drawn by the graphics card with SDL's GPU interface at whatever size the window has.
+/* Draws the picture with SDL's GPU interface.
  *
- * The Saturn's video memory, colors and registers are given to the shaders as they are (port/shaders). First VDP1's
- * sprites and polygons are drawn into three pictures: colors, what kind each dot is, and how much it covers. Then one
- * pass over the screen does VDP2's work: the scroll screens, the turning one, priorities, windows, color calculation. */
+ * The shaders (port/shaders) read the Saturn's video memory as it is. First VDP1's sprites and polygons go into three
+ * pictures (color, kind, coverage), then one pass does VDP2's layers, priorities, windows and color calculation. */
 #include <math.h>
 #include <stdlib.h>
 #include "main.h"
@@ -11,7 +10,7 @@
 #include "game.h"
 #include "shaders.h"
 
-enum { VRAM = 0x80000, REST = 2048 + 0x120 / 2, REGISTERS = 0x05F80000, COLORS = 0x05F00000, MOST_FRAMES = 2,
+enum { VRAM = 0x80000, REST = 2048 + 0x120 / 2, REGISTERS = 0x05F80000, COLORS = 0x05F00000,
        FILM = 4096, FILM_ROOM = FILM + 288 * 208 };     /* after the rest: a film's picture; in the two before it its size, and how */
 
 typedef struct {
@@ -566,6 +565,7 @@ int render_start(void)
     const SDL_PropertiesID p = SDL_CreateProperties();
 
     SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);      /* it is on by itself, and slow */
     SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
     SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
     SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
@@ -654,7 +654,8 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     return 1;
 }
 
-static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int h)
+/* 0: the card can't make one so large */
+static int try_picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int h)
 {
     SDL_GPUTextureCreateInfo info;
 
@@ -666,27 +667,32 @@ static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int
     info.width = (Uint32)SDL_max(w, 1);
     info.height = (Uint32)SDL_max(h, 1);
     info.layer_count_or_depth = info.num_levels = 1;
-    *to = check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
+    *to = SDL_CreateGPUTexture(gpu, &info);
+    return *to != NULL;
+}
+
+static void picture(SDL_GPUTexture **to, SDL_GPUTextureFormat format, int w, int h)
+{
+    if (!try_picture(to, format, w, h))
+        fail("Not enough video memory: %s", SDL_GetError());
 }
 
 /* All that is as large as what is drawn */
 enum { PICTURES = 14 };
 typedef struct { SDL_GPUTexture *all[PICTURES]; int x, y; } Pictures;
-/* Another size: making them all takes some cards 30 ms and more. So one is made for each picture shown, and when all are
- * there they are taken. (Not by a thread: SDL moves things in the card's memory now and then, and doesn't expect one there) */
+/* Another size: one is made per picture shown, since all at once can take 30 ms. Not on a thread: SDL doesn't expect that */
 static Pictures made;
 static int made_count;                      /* 0: none is wanted */
 
-static void make_one(Pictures *p, int i)
+static int make_one(Pictures *p, int i)
 {
     const int y = SDL_min(p->y, 540), x = p->x * y / p->y;
 
     if (i < 9)
-        picture(&p->all[i], i < 4 ? formats[i] : output_format, p->x, p->y);
-    else if (i == 9)
-        picture(&p->all[i], SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, PHONE ? x * 2 / 3 : x, PHONE ? y * 2 / 3 : y);   /* soft shadows: fewer do */
-    else
-        picture(&p->all[i], GLOW, x / (i < 12 ? 2 : 8), y / (i < 12 ? 2 : 8));
+        return try_picture(&p->all[i], i < 4 ? formats[i] : output_format, p->x, p->y);
+    if (i == 9)
+        return try_picture(&p->all[i], SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, PHONE ? x * 2 / 3 : x, PHONE ? y * 2 / 3 : y);   /* soft shadows: fewer do */
+    return try_picture(&p->all[i], GLOW, x / (i < 12 ? 2 : 8), y / (i < 12 ? 2 : 8));
 }
 
 /* The new ones take the old ones' places. What the card still draws with the old ones SDL keeps until then */
@@ -703,6 +709,23 @@ static void take(Pictures *p)
     }
     width = p->x;
     height = p->y;
+}
+
+/* The settings ask for more than the card can do: the pictures there are stay, and the window's own size is next */
+static void too_large(void)
+{
+    int i;
+
+    if (!drawn || (!settings.resolution && settings.sampling == 1))
+        fail("Not enough video memory: %s", SDL_GetError());
+    log_line("no pictures of %d x %d: %s", made.x, made.y, SDL_GetError());
+    for (i = 0; i < PICTURES; i++) {
+        SDL_ReleaseGPUTexture(gpu, made.all[i]);
+        made.all[i] = NULL;
+    }
+    made_count = 0;
+    settings.resolution = 0;
+    settings.sampling = 1;
 }
 
 /* w and h: how large the picture is in the window. It is drawn as large as the settings say */
@@ -763,7 +786,10 @@ static void set_size(int w, int h)
         made_count = 0;
     }
     do
-        make_one(&made, made_count++);
+        if (!make_one(&made, made_count++)) {
+            too_large();
+            return;
+        }
     while (at_once && made_count < PICTURES);
     if (made_count == PICTURES) {
         made_count = 0;
@@ -860,6 +886,8 @@ static int effects_wanted(void)
     return glow_on() || corners_on() || settings.explosion_light || mirrors();
 }
 
+#define FASTEST 4000.0f                     /* dots in a frame: what is stored has 16 bits */
+
 /* whole: as it is at the end of the game's frame, q: as it is shown */
 static void add_quad(const Quad *q, const Quad *whole, int kind)
 {
@@ -898,8 +926,10 @@ static void add_quad(const Quad *q, const Quad *whole, int kind)
         v->command[3] = 0;
         v->speed[0] = v->speed[1] = 0;
         if (settings.motion_blur && q->w[i] > 1e-3f && q->before_w[i] > 1e-3f && !motion_cut()) {
-            v->speed[0] = size * (whole->x[i] / SDL_max(whole->w[i], 1e-3f) - q->before_x[i] / q->before_w[i]);
-            v->speed[1] = size * (whole->y[i] / SDL_max(whole->w[i], 1e-3f) - q->before_y[i] / q->before_w[i]);
+            const float x = whole->x[i] / SDL_max(whole->w[i], 1e-3f) - q->before_x[i] / q->before_w[i];
+            const float y = whole->y[i] / SDL_max(whole->w[i], 1e-3f) - q->before_y[i] / q->before_w[i];
+            v->speed[0] = SDL_clamp(size * x, -FASTEST, FASTEST);
+            v->speed[1] = SDL_clamp(size * y, -FASTEST, FASTEST);
         }
     }
     to = new_vertices(6, q->window, (q->mode & 7) == 1);
@@ -913,6 +943,7 @@ static void add_line(const Quad *q, int a, int b)
     Quad line = *q;
     const float half = q->hud || q->radar ? 0.5f : 0.5f * zoomed_out();
     float x0, y0, x1, y1, dx, dy, length;
+    int i;
 
     if (q->w[a] <= q->front || q->w[b] <= q->front)
         return;
@@ -932,6 +963,12 @@ static void add_line(const Quad *q, int a, int b)
     line.w[0] = line.w[1] = line.w[2] = line.w[3] = 1;
     line.front = 0;
     line.model = 0;
+    for (i = 0; i < 4; i++) {               /* its ends, not the polygon's corners */
+        const int end = i == 0 || i == 3 ? a : b;
+        line.before_x[i] = q->before_x[end];
+        line.before_y[i] = q->before_y[end];
+        line.before_w[i] = q->before_w[end];
+    }
     add_quad(&line, &line, 4);
 }
 
@@ -1241,8 +1278,7 @@ typedef struct {                            /* what vdp2.frag knows */
 } View;
 
 #if PHONE
-/* ---- "Drawn" in a stage: the edges are worked out once for each dot of the layers that is seen, not for each of the screen ----
- * That is far less work where one dot covers many of the screen, and where it covers less than one there are no edges. */
+/* ---- "Drawn" in a stage, for phones: edges are found once per dot of the layers, not per dot of the screen ---- */
 
 enum { AROUND = 1024, SKY_HIGH = 512 };     /* as in vdp2.frag */
 
@@ -1623,7 +1659,7 @@ static float color_of(const Quad *q, float to[3])
     return (float)count / (ACROSS * ACROSS);
 }
 
-/* The brightest and largest of what shines gives light to what is near: one light for each thing */
+/* The brightest and largest of what shines gives light to what is near: one light for each run of a thing's quads */
 static int find_lights(Space *s)
 {
     enum { MOST = 32 };
@@ -1967,6 +2003,9 @@ static int no_screen(SDL_GPUCommandBuffer *commands)
     return 0;
 }
 
+/* Without this SDL may use a swapchain that is gone */
+static int minimized(void) { return !PHONE && window && SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED; }
+
 void render_stay(void)
 {
     SDL_GPUCommandBuffer *commands;
@@ -1974,7 +2013,7 @@ void render_stay(void)
     const Uint64 from = SDL_GetTicksNS();
     Uint32 w = 0, h = 0;
 
-    if (!window || !output)
+    if (!window || !output || minimized())
         return;
     commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &screen, &w, &h) && no_screen(commands))
@@ -1990,8 +2029,7 @@ static int same;
 /* The game works on its next frame already: only a film goes on, all else stays as it was drawn */
 void render_again(int on) { same = on; }
 
-/* With vsync the monitor sets the pace: a picture waits for its turn, and one or two before it as well. Without, the newest one
- * is shown at once: between two turns, where the driver can do that, or else in the middle of one, and the picture tears */
+/* With vsync a picture waits for the monitor. Without, the newest is shown at once, and may tear if the driver can't avoid it */
 static int waits = 1;
 
 int render_waits(void) { return waits; }
@@ -2025,6 +2063,8 @@ void render_frame(float to_now)
     Uint32 w = 0, h = 0;
     SDL_Rect r;
 
+    if (minimized())
+        return;
     set_vsync();
 #if PHONE
     look();
@@ -2137,7 +2177,7 @@ void render_end(void)
             SDL_Delay(10);
         if (SDL_GetAtomicInt(&later_works)) {       /* the driver is still at a shader: nothing can be taken from it */
             log_line("the driver isn't done with a shader");
-            phone_driver_works();
+            phone_end();
             fflush(NULL);
             _Exit(0);
         }

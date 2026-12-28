@@ -1,7 +1,5 @@
-/* A small SH-2. The routines of Sega's libraries that src/ has no C for yet are run by it, from the player's disc;
- * and tests/library.c checks the ones that have C against the originals with it. The game itself is never run by it. */
-#include <stdio.h>
-#include <stdlib.h>
+/* A small SH-2 for the routines of Sega's libraries that have no C yet. They run from the player's disc. The game itself
+ * never runs on it. */
 #include <string.h>
 #include <stdarg.h>
 #include "port.h"
@@ -10,7 +8,6 @@
 
 static u32 R[16], GBR = 0x060FFC00u, VBR = 0x06000000u, MACH, MACL, PR;
 static u32 T, S, Q, M;
-u32 sh2_steps;
 
 void sh2_forget(void)
 {
@@ -105,7 +102,6 @@ static void step(u32 pc, u32 *next)
     u32 a, b;
     u64 u;
 
-    sh2_steps++;
     *next = pc + 2;
     switch (op >> 12) {
     case 0:
@@ -317,12 +313,11 @@ static void step(u32 pc, u32 *next)
     case 13: R[n] = r32u(((pc + 4) & ~3u) + i * 4); return;
     case 14: R[n] = (u32)si; return;
     }
-    fprintf(stderr, "sh2: %04X at %08X is no instruction\n", op, pc);
-    abort();
+    fail("The disc image is damaged (%04X at %08X)", op, pc);
 }
 
-/* Runs the routine at an address with count arguments. A routine it calls that has C is done by the C, unless only. */
-u32 sh2_run(u32 address, int only, int count, const u32 *args)
+/* Runs the routine at an address with count arguments. A routine it calls that has C is done by the C. */
+u32 sh2_run(u32 address, int count, const u32 *args)
 {
     u32 kept[16], kept_pr = PR, sp = guest_sp, pc = address, next, was;
     int i;
@@ -340,7 +335,7 @@ u32 sh2_run(u32 address, int only, int count, const u32 *args)
     while (pc != BACK) {
         was = PR;
         step(pc, &next);
-        if (!only && PR != was && PR == pc + 4 && next != pc + 4) {
+        if (PR != was && PR == pc + 4 && next != pc + 4) {
             if (routine_at(next) || (next >= HOST_CALLS && next < HOST_CALLS + 0x1000)) {
                 guest_sp = R[15];
                 R[0] = call_at(next, R[4], R[5], R[6], R[7], r32u(R[15]), r32u(R[15] + 4), r32u(R[15] + 8), r32u(R[15] + 12));
@@ -366,5 +361,5 @@ u32 library(u32 address, int count, ...)
     for (i = 0; i < count; i++)
         args[i] = va_arg(v, u32);
     va_end(v);
-    return sh2_run(address, 0, count, args);
+    return sh2_run(address, count, args);
 }

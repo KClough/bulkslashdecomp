@@ -18,11 +18,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Installs a custom Vulkan driver the player picked (port/src/android/gpu_driver.h) into
- * the app's storage: filesDir/gpu_drivers/NAME/, with library.txt naming the library to load.
- * Takes the zips Turnip and other Adreno driver builds come in (meta.json gives the library's
- * name, as AdrenoTools-style releases have it) or a lone .so. Nothing here knows the game, so
- * other apps can take it as it is.
+ * Installs a Vulkan driver the player picked into filesDir/gpu_drivers/NAME/, with library.txt naming the library to load.
+ * Takes the usual zips (meta.json has the library's name) or a lone .so. Shared with other ports.
  */
 public final class GpuDriverInstaller {
     private GpuDriverInstaller() {
@@ -115,7 +112,7 @@ public final class GpuDriverInstaller {
                 }
                 String base = e.getName().replace('\\', '/');
                 base = base.substring(base.lastIndexOf('/') + 1);
-                if (base.isEmpty()) {
+                if (base.isEmpty() || base.startsWith(".")) {        // a Mac's own files
                     continue;
                 }
                 byte[] bytes = readStream(in);

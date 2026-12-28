@@ -1,6 +1,5 @@
-/* Pixel art drawn anew: where the dots make a slanted edge, the corner of a dot takes the color of the dots beyond it.
- * It goes by the rule of Hyllian's xBR: an edge runs where the colors along it are more alike than those across it.
- * dot_color() is for the file that includes this: a dot's color, and whether there is one. */
+/* "Drawn" textures: turns the stair steps of pixel art into slanted edges, by the rule of Hyllian's xBR.
+ * The including file provides dot_color(): a dot's color, and whether there is one. */
 #ifndef LEAN
 vec4 dot_color(ivec2 p);
 
@@ -20,8 +19,7 @@ SMALL float apart(SMALL vec4 a, SMALL vec4 b)
 }
 
 #ifdef LEAN
-/* The same for phones. The twelve dots come one after the other from one loop, so that what looks one up is there only once,
- * and each is compared at once: all of their colors together would need more room than a phone's card has for a dot */
+/* For phones: one loop, so the lookup is only compiled once, and each dot is compared right away to save registers */
 struct Edge { uvec4 near; uint C, G; float along, across, flat_by, steep_by; bvec4 differ; };      /* near: E, F, H, I; differ: E from G,
                                              * D from G, E from C, B from C */
 const Edge no_dots = Edge(uvec4(0), 0u, 0u, 0.0, 0.0, 0.0, 0.0, bvec4(false));

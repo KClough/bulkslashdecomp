@@ -1,8 +1,7 @@
-/* Sound effects without the driver's limits.
+/* "Effects at once: All".
  *
- * The game has two of the driver's channels for effects: a new one cuts off the last or isn't played at all. For more
- * at once, each effect is played once on a second chip that nobody hears, and kept. Then all that the game asks for is
- * mixed here. The driver still gets the game's commands and answers them, only silently: for the game nothing changes. */
+ * The game has two channels for effects. Here each effect is played once on a second, silent chip and kept, then mixed
+ * freely. The driver still gets the game's commands, so the game notices nothing. */
 #include <math.h>
 #include <stdlib.h>
 #include "main.h"

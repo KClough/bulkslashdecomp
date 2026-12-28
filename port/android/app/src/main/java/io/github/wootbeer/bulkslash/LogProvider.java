@@ -12,11 +12,7 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 
-/**
- * Lets the app a player shares the log with read it (LogFiles.shareIntent): read-only, only the
- * files in the shared-logs folder of the app's cache, and only for the app the share went to
- * (not exported; access comes from the share's read grant).
- */
+/** Lets the app that a log is shared with read it: read-only, and only the files in the shared-logs folder. */
 public class LogProvider extends ContentProvider {
     private static final String FOLDER = "shared_logs";
 
