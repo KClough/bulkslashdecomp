@@ -12,6 +12,7 @@
 #include "motion_n3ds.h"
 #include "vdp_n3ds.h"
 #include "render_n3ds.h"
+#include "main_n3ds.h"
 #include "quads_shbin.h"
 #ifdef DEVLOOP                              /* these tests: 3D at its most, wherever the slider is */
 #define osGet3DSliderState() 1.0f
@@ -38,11 +39,43 @@ static Batch batches[BATCHES];
 static Box boxes[16];
 static C3D_Tex atlas_tex, film_tex, layer_tex[LAYERS], page_tex[PAGES];
 static float k_across, side_x, side_y;      /* Saturn's dots for one of the screen; where its picture begins */
-static u64 cpu_ns, part_ns[6], part_most[7], part_from;   /* for the logs */
-static void part(int i) { const u64 now = plat_ns(); part_ns[i] += now - part_from; part_most[i] = SDL_max(part_most[i], now - part_from); part_from = now; }
+static u64 cpu_ns, part_ns[7], part_most[8], part_last[7], part_from;   /* for the logs */
+static void part(int i) { const u64 now = plat_ns(); part_ns[i] += part_last[i] = now - part_from; part_most[i] = SDL_max(part_most[i], now - part_from); part_from = now; }
 
 void *plat_linear(size_t size) { return linearMemAlign(size, 128); }
 void plat_flush(const void *a, size_t size) { GSPGPU_FlushDataCache(a, size); }
+
+/* ---- the PICA ---- */
+
+static int busy;                            /* it draws the last picture */
+static int slower;                          /* one was too late: so many more are to come as late, not in turns */
+static int seen_early, seen_late, given_over;     /* pictures that weren't seen from the third blank on */
+static double given_since, ready_since;     /* ms after its frame began; ready: when it could have been given */
+static u64 wait_ns, wait_last, given_at;    /* so long we waited for it; since when it draws */
+
+int render_busy(void) { return busy; }
+
+void render_idle(void)
+{
+    const u64 from = plat_ns();
+
+    if (!busy)
+        return;
+    C3D_FrameBegin(0);
+    busy = 0;
+    if (given_over) {
+        const double seen = given_since + (double)C3D_GetDrawingTime();
+        seen_early += seen < 2 * 16.7136;
+        seen_late += seen > 3 * 16.7136;
+        slower = ready_since + (double)C3D_GetDrawingTime() > 3 * 16.7136 ? 12 : slower - (slower > 0);
+#ifdef TRACE
+        plat_log("SEEN %u %.1f %.1f", (unsigned)picture_now, given_since, (double)C3D_GetDrawingTime());
+#endif
+    }
+    wait_last += plat_ns() - from;
+    part_from += plat_ns() - from;
+    vdp_work();
+}
 
 /* ---- vertices ---- */
 
@@ -213,15 +246,26 @@ static void spread(const Quad *q, float by[4])
 }
 
 static int window_box[2];
+enum { SPOTS = 2048 };
+static Spot spots[SPOTS];                   /* where the quads' pictures are */
+static int spots_known;
+
+static float larger, radar_aside, radar_below, two_x, two_y;       /* the same for all quads of a picture */
+
+static void quads_begin(void)
+{
+    const float extra = (float)wide_extra(), more = (float)tall_extra(), out = panels_out();
+
+    larger = lower_now ? (float)RADAR_SIZE / RADAR_FROM_SIZE : 1;
+    radar_aside = extra * out, radar_below = more * out;
+    two_x = 2 / (target_wide * k_across), two_y = 2 / (HIGH * k_across);
+}
 
 static void add_quad(const Quad *q, int kind)
 {
     static const float us[4] = { 0, 1, 1, 0 }, vs[4] = { 0, 0, 1, 1 };
-    const float extra = (float)wide_extra(), more = (float)tall_extra(), out = panels_out();
-    const float larger = lower_now ? (float)RADAR_SIZE / RADAR_FROM_SIZE : 1;
-    const float aside = lower_now ? RADAR_X - RADAR_FROM_X * larger : side_x + (q->radar ? extra * out : 0);
-    const float below = lower_now ? RADAR_Y - RADAR_FROM_Y * larger : side_y - (q->radar ? more * out : 0);
-    const float two_x = 2 / (target_wide * k_across), two_y = 2 / (HIGH * k_across);
+    const float aside = lower_now ? RADAR_X - RADAR_FROM_X * larger : side_x + (q->radar ? radar_aside : 0);
+    const float below = lower_now ? RADAR_Y - RADAR_FROM_Y * larger : side_y - (q->radar ? radar_below : 0);
     const int drawing = q->mode & 7, textured = kind < 4, format = q->mode >> 3 & 7;
     Vertex four[4];
     Spot spot = { 0, 0, 0 };
@@ -234,7 +278,11 @@ static void add_quad(const Quad *q, int kind)
         return;
     if (textured) {
         const int w = (q->size >> 8 & 63) * 8, h = q->size & 255;
-        if (!w || !h || !vdp1_spot(q->picture, q->size, q->mode, q->color, &spot))
+        if (!w || !h)
+            return;
+        if (q - quads < spots_known)
+            spot = spots[q - quads];
+        else if (!vdp1_spot(q->picture, q->size, q->mode, q->color, &spot))
             return;
         u0 = (float)spot.x + 0.02f, v0 = (float)spot.y + 0.02f;
         u1 = (float)(spot.x + w) - 0.02f, v1 = (float)(spot.y + h) - 0.02f;
@@ -339,8 +387,10 @@ static void add_quads(void)                 /* for the lower screen: only the ra
     side_y = (HIGH * k_across - (float)(screen_height > 256 ? screen_height : screen_height * (int)k_across)) / 2;
     for (i = 0; i < 2; i++)
         window_box[i] = lower_now ? box_of(RADAR_X, RADAR_Y, RADAR_X + RADAR_SIZE, RADAR_Y + RADAR_SIZE) : box_of_window(&windows[i]);
+    quads_begin();
     for (i = 0; i < quad_count; i++) {
         const Quad *q = &quads[i];
+        __builtin_prefetch(q + 1), __builtin_prefetch((const char *)(q + 1) + 32), __builtin_prefetch((const char *)(q + 1) + 64);
         if (apart && q->radar != lower_now)
             continue;
         kind = q->control & 15;
@@ -362,15 +412,20 @@ static void find_pictures(void)
     int i, turn;
 
     atlas_begin();
+    spots_known = 0;
     for (turn = 0; turn < 2; turn++) {
         for (i = 0; i < quad_count; i++) {
             const Quad *q = &quads[i];
             Spot s;
             if ((q->control & 15) < 4 && q->size >> 8 & 63 && q->size & 255 && !vdp1_spot(q->picture, q->size, q->mode, q->color, &s))
                 break;
+            if (i < SPOTS)
+                spots[i] = s;
         }
-        if (i == quad_count)
+        if (i == quad_count) {
+            spots_known = SDL_min(quad_count, SPOTS);
             return;
+        }
         atlas_empty();
     }
 }
@@ -526,6 +581,8 @@ static void ground_piece(const Page *p, How how, int all, int level, float x, fl
     piece(batch(how, FROM_PAGE, page_number(p), level, all, 4, 0), four, 4);
 }
 
+static int ground_there;                    /* this picture has the ground */
+
 static void add_ground(How how, int all, int level)
 {
     enum { AROUND = 12, ACROSS = AROUND * 2 + 1, FAR = 200, MOST = 400 };         /* pages */
@@ -570,12 +627,7 @@ static void add_ground(How how, int all, int level)
                 seen[j].p = NULL;
             }
     }
-    if (!tiles_made || picture_now - pages_new_since < 100)     /* nothing to do, or the stage begins? One that will be seen */
-        for (i = 0; i < 64; i++)
-            if (!vdp_page_ready(page_base(0, i & 7, i >> 3))) {
-                vdp_page(page_base(0, i & 7, i >> 3));
-                break;
-            }
+    ground_there = 1;
     far = vdp_page(page_base(0, 0, 0));     /* so far away it doesn't matter which */
     if (far)
         ground_piece(far, how, all, level, (float)((mx + AROUND - FAR) * PAGE), (float)((my + AROUND - FAR) * PAGE), PAGE * (2 * FAR + 1), PAGE * (2 * FAR + 1));
@@ -817,14 +869,20 @@ static void draw(C3D_RenderTarget *on, int from, int to, float eye)
 
 void render_picture(int blanks)
 {
+    enum { PREPARE = 25000000, FIRST = 90000000 };      /* so long, in ns, a picture may take with it */
+    static int shown_was;
     static int stage_was = -1;
     static C3D_BufInfo info;
     const float slider = osGet3DSliderState();
-    const int shown = VREG(0) >> 15;
+    const int shown = VREG(0) >> 15, overlap = blanks > 1 && stage_number >= 0 && shown && shown_was && !options.fast;      /* a stage: at 60 pictures a second there is time for one after the other */
     int upper_end, lower;
     u64 from;
 
-    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);     /* the last picture is drawn: its textures may change */
+    wait_last = 0;
+    ground_there = 0;
+    busy = overlap;
+    if (!overlap)
+        C3D_FrameBegin(C3D_FRAME_SYNCDRAW); /* the last picture is drawn: its textures may change */
     from = plat_ns();
     if (stage_number != stage_was) {
         if (stage_number >= 0)
@@ -840,9 +898,16 @@ void render_picture(int blanks)
         make_picture();
     else
         order_count = vertex_count = batch_count = box_count = 0;
-    part(4);
     upper_end = order_count;
     lower = shown && make_lower();
+    part(4);
+    render_idle();
+    if (stage_number >= 0 && picture_now - pages_new_since > 2 && (!shown || !shown_was))       /* what is loaded is there now; the first one seen is nearly black */
+        vdp_prepare(from + (shown ? FIRST : PREPARE));
+    shown_was = shown;
+    if (ground_there)
+        vdp_ahead();
+    part(6);
     if (!panels_below())
         pad_dark();
     GSPGPU_FlushDataCache(vertices, (u32)vertex_count * sizeof *vertices);
@@ -859,30 +924,50 @@ void render_picture(int blanks)
     }
     gfxSet3D(slider > 0);
     part(5);
-    part_most[6] = SDL_max(part_most[6], plat_ns() - from);
-    cpu_ns += plat_ns() - from;
-    plat_hold(blanks);
+    part_most[7] = SDL_max(part_most[7], plat_ns() - from - wait_last);
+    cpu_ns += plat_ns() - from - wait_last;
+    wait_ns += wait_last;
+    ready_since = plat_since_shown(plat_ns());
+    plat_hold(blanks, overlap ? (u64)((double)C3D_GetDrawingTime() * 1e6) : 0, slower > 0);
+    given_at = plat_ns();
+    given_since = plat_since_shown(given_at), given_over = overlap;
     C3D_FrameEnd(GX_CMDLIST_FLUSH);
 }
 
 const char *render_says(void)
 {
-    static char text[350];
+    static char text[400];
+    double waited;
     static u64 cpu_was;
     static u32 picture_was;
     const double each = (double)(cpu_ns - cpu_was) / 1e6 / SDL_max(picture_now - picture_was, 1u);
 
-    double parts[6], most[7];
+    double parts[7], most[8];
     int i;
 
-    for (i = 0; i < 7; i++)
+    for (i = 0; i < 8; i++)
         most[i] = (double)part_most[i] / 1e6, part_most[i] = 0;
-    for (i = 0; i < 6; i++)
+    for (i = 0; i < 7; i++)
         parts[i] = (double)part_ns[i] / 1e6 / SDL_max(picture_now - picture_was, 1u), part_ns[i] = 0;
+    waited = (double)wait_ns / 1e6 / SDL_max(picture_now - picture_was, 1u), wait_ns = 0;
     cpu_was = cpu_ns, picture_was = picture_now;
-    snprintf(text, sizeof text, "own %.2f most %.1f (atlas %.1f quads %.1f ground %.1f) (look %.2f atlas %.2f quads %.2f cells %.2f ground %.2f draw %.2f) vertices %d batches %d/%d atlas %d%% (new %d, %d starts) cells %d tiles %d+%d lost %d gpu %.2f cmd %.0f%%",
-             each, most[6], most[1], most[2], most[4], parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], vertex_count, order_count, batch_count, atlas_used * 100 / (ATLAS * ATLAS), atlas_made, atlas_starts, cells_made, tiles_made, tiles_waiting, lost,
+    snprintf(text, sizeof text, "own %.2f most %.1f (atlas %.1f quads %.1f ground %.1f) (look %.2f atlas %.2f quads %.2f cells %.2f ground %.2f draw %.2f work %.2f wait %.2f; seen early %d late %d) vertices %d batches %d/%d atlas %d%% (new %d, %d starts) cells %d tiles %d+%d lost %d gpu %.2f cmd %.0f%%",
+             each, most[7], most[1], most[2], most[4], parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], waited, seen_early, seen_late, vertex_count, order_count, batch_count, atlas_used * 100 / (ATLAS * ATLAS), atlas_made, atlas_starts, cells_made, tiles_made, tiles_waiting, lost,
              (double)C3D_GetDrawingTime(), (double)C3D_GetCmdBufUsage() * 100);
+    seen_early = seen_late = 0;
+    return text;
+}
+
+/* Where the time of the last picture went, for tests */
+const char *render_last(void)
+{
+    static char text[260];
+    int i, n = 0;
+
+    for (i = 0; i < 7; i++)
+        n += snprintf(text + n, sizeof text - n, "%s %.1f ", ((const char *[]){ "look", "atlas", "quads", "cells", "ground", "draw", "work" })[i], (double)part_last[i] / 1e6);
+    snprintf(text + n, sizeof text - n, "wait %.1f given %.1f pages %d tiles %d new %d shown %d fade %03X gpu %.1f", (double)wait_last / 1e6, plat_since_shown(given_at), pages_made, tiles_made, atlas_made, VREG(0) >> 15, VREG(0x114) & 0x1FF, (double)C3D_GetDrawingTime());
+    pages_made = 0;
     return text;
 }
 

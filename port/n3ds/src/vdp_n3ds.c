@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "state.h"
 #include "vdp_n3ds.h"
+#include "render_n3ds.h"
 #include "port.h"
 #include "main.h"
 #include "plat.h"
@@ -30,6 +31,8 @@ static u32 to_8888(u32 c)
 
 /* ---- what changed ---- */
 
+static u32 vdp2_newest;                     /* the newest of vdp2_stamp */
+
 void video_written(u32 a, u32 size)
 {
     u32 from, to;
@@ -42,7 +45,7 @@ void video_written(u32 a, u32 size)
     } else if (a >= VDP2_AT && a < VDP2_AT + VRAM) {
         from = a - VDP2_AT, to = SDL_min(from + size, (u32)VRAM);
         for (from >>= BLOCK2; from << BLOCK2 < to; from++)
-            vdp2_stamp[from] = picture_now + 1;
+            vdp2_stamp[from] = vdp2_newest = picture_now + 1;
     }
 }
 
@@ -63,7 +66,7 @@ static void compare2(u32 from, u32 to)
 {
     for (; from < to; from += 1 << BLOCK2)
         if (block_differs(vdp2_was + from / 4, (const u32 *)(const void *)at(VDP2_AT + from), 1 << (BLOCK2 - 2)))
-            vdp2_stamp[from >> BLOCK2] = picture_now;
+            vdp2_stamp[from >> BLOCK2] = vdp2_newest = picture_now;
 }
 
 static u16 ground_changes[16];              /* which colors of 0x700 to 0x7FF changed since the last picture */
@@ -123,12 +126,17 @@ void vdp_look(void)
 enum { RANGES = 24, NEAR = 32768 };       /* each is a call to the system; lines that aren't in the cache cost little */
 static struct { uintptr_t from, to; } ranges[RANGES];
 static int range_count;
+static int fresh;                           /* what is written now was never used */
 
 static void made_at(const void *p, size_t size)
 {
     const uintptr_t from = (uintptr_t)p, to = from + size;
     int i;
 
+#ifdef PILOT
+    if (render_busy() && !fresh)
+        plat_fail("A texture changes while it is in use");
+#endif
     for (i = range_count - 1; i >= 0; i--)
         if (from <= ranges[i].to + NEAR && to + NEAR >= ranges[i].from) {
             ranges[i].from = SDL_min(ranges[i].from, from);
@@ -161,8 +169,18 @@ static int entry_count;
 static struct { u8 y, h, x; } shelves[SHELVES];
 static int shelf_count, shelf_top;
 
+/* While the PICA draws the last picture, the next one is thought out. What changes in a texture that one may use waits here */
+typedef struct { Entry *e; u32 picture, mode, color, format; int width, height; } Decoding;
+typedef struct { u32 *to, cell_at, bank, choice, ratio; u8 flip, format, see_through, mixes, there; } Celling;
+enum { DECODINGS = 512, CELLINGS = 512 };
+static Decoding decodings[DECODINGS];
+static Celling cellings[CELLINGS];
+static int decoding_count, celling_count, page_work_count;
+
 void atlas_empty(void)
 {
+    decoding_count = 0;                     /* they begin again */
+    render_idle();
     memset(entries, 0, sizeof entries);
     entry_count = shelf_count = shelf_top = 0;
     atlas_used = 64;
@@ -302,6 +320,16 @@ static void decode(u16 *texture, int across, int x0, int y0, u32 picture, int wi
         made_at(texture + ((y0 + y) >> 3) * across * 8 + x0 * 8, (size_t)width * 16);
 }
 
+static void decode_one(const Decoding *d)
+{
+    const u32 bytes = (u32)(d->width * d->height) * (d->format == 5 ? 2 : 1) / (d->format < 2 ? 2 : 1);
+
+    if (d->format != 1 && d->format != 5 && d->picture + bytes <= VRAM)
+        decode_numbers(atlas, ATLAS, d->e->x, d->e->y, d->picture, d->width, d->height, d->mode, d->color);
+    else
+        decode(atlas, ATLAS, d->e->x, d->e->y, d->picture, d->width, d->height, d->mode, d->color);
+}
+
 static u32 changed1(u32 picture, u32 bytes)
 {
     u32 newest = 0, i;
@@ -327,6 +355,7 @@ int vdp1_spot(u32 picture, u32 size, u32 mode, u32 color, Spot *s)
         s->film = 1;
         s->x = s->y = 0;
         if (made < newest || what1 != key1 || what2 != key2 || !made) {
+            render_idle();
             decode(film_texture, FILM_WIDE, 0, 0, picture, SDL_min(width, FILM_WIDE), SDL_min(height, FILM_HIGH), mode, color);
             made = picture_now, what1 = key1, what2 = key2;
             atlas_made++;
@@ -358,12 +387,21 @@ int vdp1_spot(u32 picture, u32 size, u32 mode, u32 color, Spot *s)
     else if (format == 1)
         newest = SDL_max(newest, changed1((color << 3) & (VRAM - 1), 32));
     if (e->made < newest || !e->made) {
-        if (format != 1 && format != 5 && picture + bytes <= VRAM) {
-            if (!e->made || changed1(picture, bytes) > e->made)
-                e->uses = uses_of(picture, bytes, format);
-            decode_numbers(atlas, ATLAS, e->x, e->y, picture, width, height, mode, color);
-        } else
-            decode(atlas, ATLAS, e->x, e->y, picture, width, height, mode, color), e->uses = 0xFFFF;
+        const Decoding d = { e, picture, mode, color, format, width, height };
+        const int numbers = format != 1 && format != 5 && picture + bytes <= VRAM;
+        if (!numbers)
+            e->uses = 0xFFFF;
+        else if (!e->made || changed1(picture, bytes) > e->made)
+            e->uses = uses_of(picture, bytes, format);
+        if (e->made && render_busy() && decoding_count < DECODINGS)
+            decodings[decoding_count++] = d;
+        else {
+            if (e->made)
+                render_idle();
+            fresh = !e->made;
+            decode_one(&d);
+            fresh = 0;
+        }
         e->made = picture_now;
         atlas_made++;
     }
@@ -410,6 +448,25 @@ static void draw_cell(u32 *to, u32 cell_at, int flip, int format, u32 bank, int 
             }
             to[ORDER(i, j)] = c;
         }
+}
+
+static void cell_one(const Celling *c)
+{
+    if (c->there)
+        draw_cell(c->to, c->cell_at, c->flip, c->format, c->bank, c->see_through, c->mixes, c->choice, c->ratio);
+    else
+        memset(c->to, 0, 256);
+    made_at(c->to, 256);
+}
+
+static void cell_soon(const Celling *c)
+{
+    if (render_busy() && celling_count < CELLINGS)
+        cellings[celling_count++] = *c;
+    else {
+        render_idle();
+        cell_one(c);
+    }
 }
 
 /* The user's layout, as on the RG DS Plus */
@@ -486,11 +543,7 @@ int vdp_parts(void)
                 parts_drawn[ty][tx].word = is;
                 parts_drawn[ty][tx].made = picture_now;
                 to = parts_texture + (ty * (PARTS_WIDE / 8) + tx) * 64;
-                if (there)
-                    draw_cell(to, name, flip, format, bank, 1, mixes, choice, ratio);
-                else
-                    memset(to, 0, 256);
-                made_at(to, 256);
+                cell_soon(&(Celling){ to, name, bank, choice, ratio, (u8)flip, (u8)format, 1, (u8)mixes, (u8)there });
             }
     }
     return 1;
@@ -561,11 +614,7 @@ void vdp_layer(int n, Layer *l)
                 to = layer_texture[n] + (ty * (LAYER_WIDE / 8) + tx) * 64;
             }
             cells_made++;
-            if (below)
-                memset(to, 0, 256);
-            else
-                draw_cell(to, cell_at, flip, format, bank, see_through, mixes, choice, ratio);
-            made_at(to, 256);
+            cell_soon(&(Celling){ to, cell_at, bank, choice, ratio, (u8)flip, (u8)format, (u8)see_through, (u8)mixes, (u8)!below });
         }
 }
 
@@ -573,10 +622,13 @@ void vdp_layer(int n, Layer *l)
 
 enum { WORK_A_PICTURE = 500, PAGE_DOTS = 512 * 512 + 256 * 256 + 128 * 128 + 64 * 64 + 32 * 32 };
 Page pages[PAGES];
-int tiles_made, tiles_waiting;
+int tiles_made, tiles_waiting, pages_made;
 static int tile_work;
 extern u32 pages_new_since;
 static u32 dirty[PAGES][32];                /* a bit for each cell */
+static u32 page_blocks[PAGES][(VRAM >> BLOCK2) / 32];      /* a bit for each block of the memory its tiles are in */
+static int whole_page;                      /* it leaves the cache in one piece */
+static int blinks_due;                      /* a stage begins */
 static u16 *tile_uses;                      /* which of its colors a tile has, by the map's word */
 static u32 *tile_uses_made, *tile_where, *tile_where_made;     /* where one like it was drawn: page and cell */
 static struct { int on; int color; u16 palettes; } blinking;
@@ -677,6 +729,7 @@ static void draw_tile(Page *p, int cell)
     u16 *to[2], sixteen[16];
 
     a = tile_at(word, &bank, &flip);
+    page_blocks[p - pages][a >> BLOCK2 >> 5] |= 1u << (a >> BLOCK2 & 31);
     newest = SDL_max(vdp2_stamp[a >> BLOCK2], bank_stamp[bank]);
     to[0] = level_at(p, 0, tx, ty), to[1] = to[0] + PAGE * 8;
     if (tile_where_made[word] && tile_where_made[word] >= newest && pages[tile_where[word] >> 10].cells[tile_where[word] & 1023] == word) {     /* there is one like it */
@@ -723,9 +776,11 @@ static void draw_tile(Page *p, int cell)
         tile_where_made[word] = picture_now;
     }
     p->cells[cell] = (u16)word;
-    made_at(to[0], 256), made_at(to[1], 256);
-    for (level = 1; level < PAGE_LEVELS; level++)
-        made_at(level_at(p, level, tx, ty), 512u >> (level * 2));
+    if (!whole_page) {
+        made_at(to[0], 256), made_at(to[1], 256);
+        for (level = 1; level < PAGE_LEVELS; level++)
+            made_at(level_at(p, level, tx, ty), 512u >> (level * 2));
+    }
     tiles_made++;
 }
 
@@ -733,12 +788,31 @@ static void draw_tile(Page *p, int cell)
  * PICA puts it there when it draws. Tiles with others are drawn again */
 static void ground_look(void)
 {
+    /* The stages whose ground has such a color. To find it out while the stage is seen means to draw all pages again */
+    static const struct { u8 stage, color; u16 palettes; } known[] = { { 1, 10, 0x0F }, { 6, 3, 0x61 } };
+    const int dark = !(VREG(0) >> 15);
     u32 any = 0;
     int p, i, k, blinked = 0;
 
     tiles_made = tiles_waiting = cells_made = tile_work = 0;
     for (p = 0; p < 16; p++)
         any |= ground_changes[p];
+    if (stage_number >= 0 && (blinks_due || (dark && any))) {       /* nobody saw the pages yet: those there are begin again */
+        memset(&blinking, 0, sizeof blinking);
+        for (i = 0; i < (int)(sizeof known / sizeof *known); i++)
+            if (known[i].stage == stage_number) {
+                const int first = __builtin_ctz(known[i].palettes);
+                blinking.on = 1, blinking.color = known[i].color;
+                for (p = first; p < 16; p++)
+                    if (known[i].palettes >> p & 1 && colors_was[0x700 + p * 16 + blinking.color] == colors_was[0x700 + first * 16 + blinking.color])
+                        blinking.palettes |= (u16)(1 << p);
+            }
+        for (i = 0; i < PAGES; i++)
+            pages[i].made = 0;
+        memset(tile_where_made, 0, 65536 * 4);
+        blinks_due = 0;
+        return;
+    }
     if (!any)                               /* time passes for the scores only when something changes */
         return;
     if (blinking.on) {                      /* do they still blink together? */
@@ -826,6 +900,25 @@ static void find_dirty(int i)
     memset(changes[i], 0, sizeof changes[i]);
 }
 
+/* Is anything new in the memory this page is made of? */
+static int page_changed(int i)
+{
+    const Page *const p = &pages[i];
+    u32 b;
+    int k;
+
+    if (vdp2_newest <= p->made)
+        return 0;
+    for (k = 0; k < 0x800 >> BLOCK2; k++)
+        if (vdp2_stamp[(p->base >> BLOCK2) + (u32)k] > p->made)
+            return 1;
+    for (k = 0; k < (VRAM >> BLOCK2) / 32; k++)
+        for (b = page_blocks[i][k]; b; b &= b - 1)
+            if (vdp2_stamp[k * 32 + __builtin_ctz(b)] > p->made)
+                return 1;
+    return 0;
+}
+
 u32 pages_new_since;                        /* the stage began, or all pages have to be drawn again */
 int vdp_page_ready(u32 base)                /* or there is no room for one more */
 {
@@ -839,11 +932,72 @@ int vdp_page_ready(u32 base)                /* or there is no room for one more 
     return !room;
 }
 
+static u8 page_works[PAGES];
+
 /* A page as it is now; a new one is drawn whole, in one with changes only so many tiles for each picture */
+static void page_work(int i)
+{
+    Page *const p = &pages[i];
+    const u32 base = p->base;
+    int cell;
+
+    u32 setup = VREG(0x38) << 8 | VREG(0xE6);
+    static u32 setup_was;
+    if (setup != setup_was) {
+        for (cell = 0; cell < PAGES; cell++)
+            pages[cell].made = 0;
+        memset(tile_where_made, 0, 65536 * 4);
+        setup_was = setup;
+    }
+    if (!p->made) {
+        const u16 *const map = (const u16 *)(const void *)at(VDP2_AT + base);
+        pages_made++;
+        memset(page_uses[i], 0, sizeof page_uses[i]);
+        memset(changes[i], 0, sizeof changes[i]);
+        memset(page_blocks[i], 0, sizeof page_blocks[i]);
+        whole_page = 1;
+        for (cell = 0; cell < 1024; cell++) {
+            page_uses[i][SWAP16(map[cell]) >> 12] |= (u16)uses(SWAP16(map[cell]));
+            draw_tile(p, cell);
+            palette_tiles[SWAP16(map[cell]) >> 12] += !p->counted;
+        }
+        p->counted = 1;
+        whole_page = 0;
+        made_at(p->dots, PAGE_DOTS * 2);
+        sort_cells(i);
+        memset(dirty[i], 0, sizeof dirty[i]);
+    } else {
+        if (page_changed(i)) {
+            for (cell = 0; cell < 1024; cell++) {
+                const u32 word = r16u(VDP2_AT + base + (u32)cell * 2);
+                u32 bank;
+                int flip;
+                page_uses[i][word >> 12] |= (u16)uses(word);
+                if (word != p->cells[cell] || vdp2_stamp[tile_at(word, &bank, &flip) >> BLOCK2] > p->made)
+                    draw_tile(p, cell);
+            }
+            sort_cells(i);
+        }
+        find_dirty(i);
+        for (cell = 0; cell < 32; cell++)
+            while (dirty[i][cell]) {
+                const int bit = __builtin_ctz(dirty[i][cell]);
+                if (tile_work >= WORK_A_PICTURE) {
+                    tiles_waiting += __builtin_popcount(dirty[i][cell]);
+                    break;
+                }
+                dirty[i][cell] &= ~(1u << bit);
+                draw_tile(p, cell * 32 + bit);
+            }
+    }
+    p->made = picture_now;
+}
+
+/* The page is as it should be when the picture is drawn */
 Page *vdp_page(u32 base)
 {
     Page *p = NULL, *old = &pages[0];
-    int i, cell;
+    int i;
 
     for (i = 0; i < PAGES && !p; i++) {
         if (pages[i].base == base)
@@ -861,59 +1015,57 @@ Page *vdp_page(u32 base)
     }
     i = (int)(p - pages);
     if (p->used != picture_now) {
-        u32 setup = VREG(0x38) << 8 | VREG(0xE6);
-        static u32 setup_was;
-        if (setup != setup_was) {
-            for (cell = 0; cell < PAGES; cell++)
-                pages[cell].made = 0;
-            memset(tile_where_made, 0, 65536 * 4);
-            setup_was = setup;
-        }
         p->used = picture_now;
-        if (!p->made) {
-            const u16 *const map = (const u16 *)(const void *)at(VDP2_AT + base);
-            memset(page_uses[i], 0, sizeof page_uses[i]);
-            memset(changes[i], 0, sizeof changes[i]);
-            for (cell = 0; cell < 1024; cell++) {
-                page_uses[i][SWAP16(map[cell]) >> 12] |= (u16)uses(SWAP16(map[cell]));
-                draw_tile(p, cell);
-                palette_tiles[SWAP16(map[cell]) >> 12] += !p->counted;
-            }
-            p->counted = 1;
-            sort_cells(i);
-            memset(dirty[i], 0, sizeof dirty[i]);
-        } else {
-            u32 newest = 0;                 /* did the map change, or the tiles' dots? */
-            for (cell = 0; cell < 8; cell++)
-                newest = SDL_max(newest, vdp2_stamp[(base >> BLOCK2) + (u32)cell]);
-            for (cell = 0; cell < 0x400 && newest <= p->made; cell += 4)
-                newest = SDL_max(SDL_max(newest, SDL_max(vdp2_stamp[cell], vdp2_stamp[cell + 1])), SDL_max(vdp2_stamp[cell + 2], vdp2_stamp[cell + 3]));
-            if (newest > p->made) {
-                for (cell = 0; cell < 1024; cell++) {
-                    const u32 word = r16u(VDP2_AT + base + (u32)cell * 2);
-                    u32 bank;
-                    int flip;
-                    page_uses[i][word >> 12] |= (u16)uses(word);
-                    if (word != p->cells[cell] || vdp2_stamp[tile_at(word, &bank, &flip) >> BLOCK2] > p->made)
-                        draw_tile(p, cell);
-                }
-                sort_cells(i);
-            }
-            find_dirty(i);
-            for (cell = 0; cell < 32; cell++)
-                while (dirty[i][cell]) {
-                    const int bit = __builtin_ctz(dirty[i][cell]);
-                    if (tile_work >= WORK_A_PICTURE) {
-                        tiles_waiting += __builtin_popcount(dirty[i][cell]);
-                        break;
-                    }
-                    dirty[i][cell] &= ~(1u << bit);
-                    draw_tile(p, cell * 32 + bit);
-                }
+        if (render_busy() && page_work_count < PAGES)
+            page_works[page_work_count++] = (u8)i;
+        else {
+            render_idle();
+            page_work(i);
         }
-        p->made = picture_now;
     }
     return p;
+}
+
+void vdp_work(void)
+{
+    const int decode_these = decoding_count, cells = celling_count, works = page_work_count;
+    int i;
+
+    decoding_count = celling_count = page_work_count = 0;
+    for (i = 0; i < decode_these; i++)
+        decode_one(&decodings[i]);
+    for (i = 0; i < cells; i++)
+        cell_one(&cellings[i]);
+    for (i = 0; i < works; i++)
+        page_work(page_works[i]);
+}
+
+void vdp_ahead(void)
+{
+    int i;
+
+    if (tiles_made && picture_now - pages_new_since >= 100)     /* else there is nothing to do, or the stage begins */
+        return;
+    for (i = 0; i < 64; i++)
+        if (!vdp_page_ready(page_base(0, i & 7, i >> 3))) {
+            vdp_page(page_base(0, i & 7, i >> 3));
+            break;
+        }
+}
+
+/* The pages the map has, as many as fit until then: before the stage is seen there is time */
+void vdp_prepare(u64 until)
+{
+    int which, i;
+
+    for (which = 0; which < 2; which++)
+        for (i = 0; i < 64; i++) {
+            const u32 base = page_base(which, i & 7, i >> 3);
+            if (plat_ns() >= until)
+                return;
+            if (!vdp_page_ready(base))
+                vdp_page(base);
+        }
 }
 
 /* A new stage: other tiles blink */
@@ -928,6 +1080,7 @@ static void pages_forget(void)
     memset(tile_where_made, 0, 65536 * 4);
     memset(palette_tiles, 0, sizeof palette_tiles);
     memset(dirty, 0, sizeof dirty);
+    blinks_due = 1;
 }
 
 void vdp_new_stage(void) { pages_forget(); pages_new_since = picture_now; }

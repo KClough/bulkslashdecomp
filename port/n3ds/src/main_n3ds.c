@@ -184,6 +184,19 @@ static void tell_times(int blanks)
     if (!from)
         from = now;
     late = blanks_late - late_was;
+#ifdef PILOT
+    if (options.tell) {                     /* each late one, and all that a stage begins with */
+        static int stage_was, since, total;
+        static u64 game_was, sound_was, last;
+        const char *const parts = render_last();
+        if (stage_was != stage_number)
+            stage_was = stage_number, since = 0;
+        if (stage_number >= 0 && (since++ < 40 || blanks_late != total) && blanks > 1)
+            plat_log("%s %d (%d) %.1f ms: game %.1f sound %.1f %s", blanks_late != total ? "LATE" : "  ok", shown, since, (double)(now - last) / 1e6,
+                (double)(times.game - game_was) / 1e6, (double)(times.sound - sound_was) / 1e6, parts);
+        total = blanks_late, game_was = times.game, sound_was = times.sound, last = now;
+    }
+#endif
     if (++frames < options.tell || !options.tell)
         return;
     times.library = library_ns;

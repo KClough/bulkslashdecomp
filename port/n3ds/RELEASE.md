@@ -1,5 +1,12 @@
 Bulk Slash for the New Nintendo 3DS, with stereoscopic 3D (3D slider): built on [wootbeer's decompilation](https://github.com/wootbeer/bulkslashdecomp). **No game data is included**: you need your own disc. Like the desktop downloads, the program has the game's code translated to C in it.
 
+New in v0.1.1: smoother play.
+
+- Stage 2, the heaviest, now keeps 30 pictures a second in its busy parts. v0.1.0 was late there with up to a quarter of the pictures, measured in 3D at the farthest view distance.
+- The ground no longer costs extra time twice a second, in any stage.
+- The short pause when a stage starts now falls while the screen is black or nearly black.
+- Save states of v0.1.0 can't be loaded. Normal saves and settings stay.
+
 You need:
 
 - a **New** 3DS, New 3DS XL or New 2DS XL with custom firmware. The original 3DS, 3DS XL and 2DS can't run it.
@@ -17,7 +24,7 @@ What is in it:
 - radar, energy, weapon, points, time and speed on the lower screen
 - SELECT opens the settings: save states, picture, volumes, buttons, cheats
 
-What has been tested: I played v0.1.0 on my New 3DS, installed from the CIA, and it plays well. Later versions are built by GitHub from the source; unless it says so here, I haven't played this one on the console yet. Stage 2 is the heaviest; if it stutters, lower SELECT > Screen > View distance.
+What has been tested: I played this version on my New 3DS, installed from a CIA I built on my Mac from the same source, and it plays well. GitHub built the files here. I haven't played the game from start to finish.
 
 Controls and more in the [README](https://github.com/KClough/bulkslashdecomp/blob/n3ds/port/n3ds/README.md). Please don't report problems of the 3DS version to the original project.
 

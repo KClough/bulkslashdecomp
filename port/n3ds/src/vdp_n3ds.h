@@ -53,10 +53,13 @@ typedef struct {
     u16 cells[1024];                        /* the map's words that are drawn */
 } Page;
 extern Page pages[PAGES];
-extern int tiles_made, tiles_waiting;
+extern int tiles_made, tiles_waiting, pages_made;
 u32 page_base(int which, int x, int y);     /* which: 0 the ground, 1 the sky; page x, y of 8 x 8 */
 Page *vdp_page(u32 base);
 int vdp_page_ready(u32 base);
+void vdp_prepare(u64 until);
+void vdp_ahead(void);                       /* one more page of the ground, if there is time */
+void vdp_work(void);                        /* what had to wait until the PICA was done */
 extern u32 pages_new_since;
 void vdp_new_stage(void);
 u16 blinking_color(void);                   /* RGB555 */

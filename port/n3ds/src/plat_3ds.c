@@ -301,6 +301,7 @@ bool SDL_GetPathInfo(const char *path, SDL_PathInfo *info) { struct stat s; (voi
 
 /* ---- buttons, the end ---- */
 
+static u64 shown_ns;                        /* when that was */
 static u32 shown_at;                        /* the blank at which the last frame's time began */
 
 /* Citro3D counts the blanks: it has the only callback there is for them */
@@ -312,12 +313,39 @@ static void wait_for(u32 blank)
 
 /* A picture that is handed over is seen from the next blank on: not before it is the last of its frame, else some would be seen
  * for one blank and others for three */
-void plat_hold(int blanks) { if (!options.fast) wait_for(shown_at + (u32)blanks - 1); }
+/* The next blank after its drawing ends shows a picture. That is to be the third one after its frame began, always: so it isn't
+ * given to the PICA so early that it would be the second */
+void plat_hold(int blanks, u64 drawing, int later)       /* later: the fourth. The game never waits for that */
+{
+    const u64 blank = 16713600, early = 3500000;        /* 59.83 a second */
+
+    if (options.fast)
+        return;
+    if (!drawing) {
+        wait_for(shown_at + (u32)blanks - 1);
+        return;
+    }
+    {
+        u64 from = shown_ns + (u64)(blanks + later) * blank + early - SDL_min(drawing, 28000000), now;
+        const u64 last = shown_ns + (u64)blanks * blank - 2500000;
+        if (from > last)
+            from = SDL_max(last, from - (later ? blank : 0));
+        now = plat_ns();
+        if (from > now)
+            svcSleepThread((s64)(from - now));
+    }
+}
+
+double plat_since_shown(u64 time) { return ((double)time - (double)shown_ns) / 1e6; }
 
 void plat_show_at(u64 time, int blanks)
 {
     (void)time;
-    wait_for(shown_at + (u32)blanks);
+    if ((s32)(shown_at + (u32)blanks - C3D_FrameCounter(0)) > 0) {
+        wait_for(shown_at + (u32)blanks);
+        shown_ns = plat_ns();
+    } else
+        shown_ns = SDL_max(plat_ns() - 16713600, shown_ns + (u64)(C3D_FrameCounter(0) - shown_at) * 16713600);     /* that blank is past */
     if (C3D_FrameCounter(0) != shown_at + (u32)blanks && blanks > 1)
         blanks_late++;
     shown_at = C3D_FrameCounter(0);

@@ -104,7 +104,7 @@ int main(int count, char **args)
 }
 
 int blanks_late;
-void plat_hold(int blanks) { (void)blanks; }
+void plat_hold(int blanks, u64 drawing, int later) { (void)blanks; (void)drawing; (void)later; }
 void *plat_linear(size_t size);
 void plat_flush(const void *what, size_t size);
 void *plat_linear(size_t size) { return calloc(1, size); }

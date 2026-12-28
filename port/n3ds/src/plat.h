@@ -24,7 +24,8 @@ void plat_audio_clear(void);                /* what waits isn't played */
 u16 plat_buttons(int state);                /* pressed: the Saturn's bits; state: play_state() */
 int plat_events(void);                      /* 0: the program ends */
 void plat_show_at(u64 time, int blanks);    /* the picture that was made is shown then */
-void plat_hold(int blanks);                  /* before a picture is handed over: not too early */
+double plat_since_shown(u64 time);          /* ms, for the logs */
+void plat_hold(int blanks, u64 drawing, int later);     /* drawing: so long the PICA will take, or 0 */                  /* before a picture is handed over: not too early */
 extern int blanks_late;
 void pad_start(void);                       /* pad_3ds.c */
 void pad_dark(void);                        /* nothing is on the lower screen */
