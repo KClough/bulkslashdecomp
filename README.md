@@ -38,5 +38,10 @@ See [BUILDING.md](BUILDING.md).
 - [docs/MATCHING.md](docs/MATCHING.md): what the C has to look like for the compiler to give the same bytes
 - [docs/NOTES.md](docs/NOTES.md) and [docs/STRUCTURES.md](docs/STRUCTURES.md): how the game is put together
 
+## Credits
+- Decomp and port: [wootbeer](https://github.com/wootbeer)
+- The port uses [SDL](https://github.com/libsdl-org/SDL), and on Android
+  [libadrenotools](https://github.com/bylaws/libadrenotools) by Billy Laws
+
 ## License
 The project's own code is GPL-3.0; see [COPYING](COPYING). The game itself remains the property of its rights holders.

@@ -22,8 +22,8 @@ STEAM DECK
 The View button opens the settings.
 
 ANDROID
-Android 11 or newer, 64 bits, with Vulkan 1.1, and a controller: there are no
-buttons on the screen yet.
+Android 11 or newer, 64 bits, with Vulkan 1.1. Without a controller there are
+buttons on the screen; the page Touch in the settings changes them.
 1. Install the .apk and start it. It asks for the image of your disc and copies
    it into the app: best a .chd (one file). Of a .cue, choose it and all of its
    .bin files together (press long on the first).
@@ -59,3 +59,7 @@ Portable: saves and settings are in the folder "data" beside the program.
 Every setting is an option too, for that time only, such as
   bulkslash --modern --shape 21:9 --resolution 1440 --rumble light
 "bulkslash --help" in a command window lists them all.
+
+CREDITS
+Bulk Slash port by wootbeer, https://github.com/wootbeer
+Made with SDL 3 and, on Android, libadrenotools by Billy Laws.

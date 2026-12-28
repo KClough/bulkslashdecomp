@@ -31,7 +31,7 @@ enum { SCREEN, PICTURE, EFFECTS, SOUND, VOLUME, CONTROLS, ON_PAD, CHEATS,
 #if PHONE
        ON_PHONE, ON_TOUCH,
 #endif
-       MAIN, PAGES, NOWHERE };
+       ABOUT, MAIN, PAGES, NOWHERE };
 enum { SCREEN_OF_PC = PHONE ? NOWHERE : SCREEN, 
 #if PHONE
        FINGERS = ON_TOUCH };
@@ -51,11 +51,13 @@ static const char *const pages[] = { "SCREEN", "PICTURE", "EFFECTS", "SOUND", "V
 #if PHONE
     "ANDROID", "TOUCH",
 #endif
+    "ABOUT",
     "SETTINGS" };
 static const char *const links[] = { "Screen", "Picture", "Effects", "Sound", "Volume", "Controls", "Buttons", "Cheats",
 #if PHONE
     "Android", "Touch",
 #endif
+    "About",
 };
 static const char *const link_helps[] = {
     PHONE ? "Aspect ratio, resolution, FPS" : "Aspect ratio, resolution, full screen, FPS",
@@ -64,6 +66,7 @@ static const char *const link_helps[] = {
 #if PHONE
     "Graphics driver, another disc", "Buttons on the screen: size, place, steering",
 #endif
+    "Who made it",
 };
 typedef struct {
     int page;
@@ -248,6 +251,8 @@ static int rows(void)
 #endif
     if (page == MAIN)
         return MAIN_ROWS;
+    if (page == ABOUT)
+        return 2;
     if (page == ON_PAD)
         return BUTTONS + 3;                 /* and the first ones again, and those for modern pads */
     for (i = 0; i < LINES; i++)
@@ -574,8 +579,16 @@ static void back(void)
     page = MAIN;
 }
 
+static int link_failed;
+
 static void press(void)
 {
+    if (page == ABOUT) {
+        link_failed = !SDL_OpenURL("https://github.com/wootbeer");
+        if (link_failed)
+            log_line("the link doesn't open: %s", SDL_GetError());
+        return;
+    }
 #if PHONE
     if (page == ON_TOUCH && line == rows() - 3) {
         moving = 1;
@@ -601,7 +614,7 @@ static void press(void)
 #endif
     if (page == MAIN && line < LINKS) {
         page = line;
-        line = slot = 0;
+        line = slot = link_failed = 0;
     } else if (page == MAIN && (line == RESTART || line == QUIT)) {
         if (sure == line) {
             restarts = line == RESTART;
@@ -694,14 +707,18 @@ static SDL_FRect big_row(int row)
 {
     const int half = (big_rows() + 1) / 2;
 
-    if (page == MAIN)
-        return (SDL_FRect){ row < half ? 6 : 162, LIST + 2 + (float)(row % half) * TALL, 152, TALL - 2 };
+    if (page == MAIN) {
+        const int tall = SDL_min((LIST_END - LIST) / half, TALL);
+        return (SDL_FRect){ row < half ? 6 : 162, LIST + 2 + (float)(row % half * tall), 152, (float)tall - 2 };
+    }
+    if (page == ABOUT)
+        return (SDL_FRect){ 40, 100, 240, TALL - 2 };
     return (SDL_FRect){ 6, list_top() + 2 + (float)row * TALL - scrolled, 308, TALL - 2 };
 }
 
 static void scroll_to(float y)
 {
-    const float most = page == MAIN ? 0 : (float)big_rows() * TALL + 2 - (LIST_END - list_top());
+    const float most = page == MAIN || page == ABOUT ? 0 : (float)big_rows() * TALL + 2 - (LIST_END - list_top());
 
     scrolled = SDL_clamp(y, 0.0f, SDL_max(most, 0.0f));
 }
@@ -913,8 +930,8 @@ static void go(int x, int y)
 
     if (y)
         line = (line + count + y) % count;
-    else if (x && page == MAIN)
-        line = (line + (count + 1) / 2) % count;            /* the other row */
+    else if (x && page == MAIN)             /* the other row */
+        line = SDL_min(line < (count + 1) / 2 ? line + (count + 1) / 2 : line - (count + 1) / 2, count - 1);
     else if (x)
         change(x);
     show_line();
@@ -1207,6 +1224,8 @@ static void draw_big_row(int row)
     if (page == MAIN)
         SDL_strlcpy(text, sure == row && row >= LINKS ? (fingered ? "Tap again" : "Press again") : row < LINKS ? links[row] : row == SATURN ? "Original preset" :
                     row == MODERN ? "Modern preset" : row == RESTART ? "Restart the game" : "Quit", sizeof text);
+    else if (page == ABOUT)
+        SDL_strlcpy(text, "github.com/wootbeer", sizeof text);
 #if PHONE
     else if (page == ON_PHONE)
         SDL_strlcpy(text, phone_row(row), sizeof text);
@@ -1230,6 +1249,8 @@ static const char *help_now(void)
         help = line < LINKS ? link_helps[line] : line == SATURN ? "Picture and sound as on the Saturn" : line == MODERN ?
             "Widescreen, smooth motion, effects, better sound" : sure ? fingered ? "Tap something else to cancel" : PHONE ? "Move away to cancel" : "Move away or press Esc to cancel" :
             line == RESTART ? "From the title. This run is lost, your saves stay" : line == QUIT ? "This run is lost, your saves stay" : "";
+    else if (page == ABOUT)
+        help = link_failed ? "It doesn't open here: github.com/wootbeer" : "A fan project, not affiliated with the rights holders";
 #if PHONE
     else if (page == ON_PHONE)
         help = phone_help(line);
@@ -1244,6 +1265,12 @@ static const char *help_now(void)
     return help;
 }
 
+static void draw_about(void)
+{
+    big_word((SDL_FRect){ 0, 60, 320, 8 }, 1, "Bulk Slash port by wootbeer");
+    big_word((SDL_FRect){ 0, 76, 320, 8 }, 0, "Version " BULKSLASH_VERSION);
+}
+
 static void write_hint(void)
 {
     const char *const yes = padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_SOUTH) : "Enter", *const no = padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_EAST) : "Esc";
@@ -1251,6 +1278,8 @@ static void write_hint(void)
 
     if (page == MAIN)
         SDL_snprintf(text, sizeof text, "%s: open     %s: close", yes, no);
+    else if (page == ABOUT)
+        SDL_snprintf(text, sizeof text, "%s: open     %s: back", yes, no);
     else if (page == ON_PAD)
         SDL_snprintf(text, sizeof text, "%s: set  %s: none  %s: back", yes, padded ? input_name(PAD + SDL_GAMEPAD_BUTTON_WEST) : "Del", no);
     else
@@ -1289,6 +1318,8 @@ static void draw_menu(void)
     big_word((SDL_FRect){ 0, 4, WIDTH, 20 }, 0, pages[page]);
     for (i = 0; page == ON_PAD && i < SLOTS; i++)
         write(cell_x(i), LIST + 2, 0, heads[i]);
+    if (page == ABOUT)
+        draw_about();
     SDL_SetRenderClipRect(pen, &list);
     for (i = 0; i < big_rows(); i++)
         draw_big_row(i);
