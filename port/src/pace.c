@@ -120,6 +120,7 @@ void pace_work(Uint64 from, SDL_GPUFence *drawn, SDL_GPUFence *shown)
 /* What the card's own clock says a picture took. Where there is one the fences don't count: on Android the card's work also
  * waits for the display to give a picture back, and that looks as if the card were slow */
 static int own_clock;
+#define BESIDES (PHONE && own_clock ? 1.6f : 0)     /* what else the card does for each picture: that clock doesn't see it */
 static float chip[WORKS];
 static int chip_count;
 
@@ -191,18 +192,21 @@ int pace_stage(void)
 {
     static int in_stage;
     static float stage_ease;                /* the first one begins with few lines: more come soon, if the card can */
+    static int stage_turns = 1;
     const float was = ease;
 
     if (!thread || in_stage == (stage_number >= 0))
         return 0;
     in_stage = !in_stage;
     if (!in_stage)
-        stage_ease = ease;
+        stage_ease = ease, stage_turns = turns;
 #if PHONE
     phone_full_speed(0);
 #endif
     ease = in_stage ? SDL_max(stage_ease, render_least()) : 1;
     pace_forget();
+    if (PHONE && in_stage && settings.auto_resolution)
+        turns = stage_turns;
     return settings.auto_resolution && ease != was;
 }
 
@@ -211,7 +215,7 @@ int pace_turns(Uint64 refresh)
 {
     const float budget = (float)((double)refresh / 1e6), least = render_least();
     const Uint64 now = SDL_GetTicksNS();
-    float here[WORKS], card, time;          /* time: what a picture may take */
+    float here[WORKS], card, time, all;     /* time: what a picture may take; all: until it is late */
     int i, n, sure, quick = 0;
     static Uint64 last;
 
@@ -245,6 +249,7 @@ int pace_turns(Uint64 refresh)
     if (recent_count < ENOUGH)
         return turns;
     card = usual();
+    all = budget * (float)turns - BESIDES;
 #if PHONE
     /* Full speed only where it is of use. What it takes then says what it can do */
     if (!settings.full_speed || !settings.auto_resolution)
@@ -258,10 +263,10 @@ int pace_turns(Uint64 refresh)
     /* The card saves power where it can: it gets slower until a picture takes nearly as long as it may. So that says nothing.
      * Only when it takes too long for half a second, and the card doesn't get faster, it can't do as many */
     /* A phone that can't show as many with the fewest lines shows half as many, evenly, and then those with more lines */
-    time = PHONE ? budget * (float)turns : budget;
+    time = PHONE ? all : budget;
     sure = now - changed > settle || card > budget * (float)turns * 2.2f;
     ease = settings.auto_resolution ? SDL_clamp(ease, least, 1.0f) : 1;
-    if (card + 0.2f <= budget * (float)turns)
+    if (card + 0.2f <= all)
         since = 0;
     if (!sure)
         ;
@@ -275,19 +280,20 @@ int pace_turns(Uint64 refresh)
         }
         probing = 0;
         change(4);
-    } else if (turns < MOST_TURNS && card + 0.2f > budget * (float)turns) {
+    } else if (turns < MOST_TURNS && card + 0.2f > all) {
         /* The last resort: with fewer pictures the card has less to do and gets slower still, and may stay so for long. While
          * it has too much to do it gets as fast as it can, but that may take seconds */
         if (!since)
             since = now;
-        if (now - since < (card > budget * (float)turns * 2.2f ? SECOND : 4 * SECOND))
+        if (now - since < (card > budget * (float)turns * 2.2f || quick ? SECOND : 4 * SECOND))
             return turns;
         turns++;
         trying = 0;
         change(4);
         wait = SDL_min((3 * SECOND) << tries, 60 * SECOND);
     } else if (PHONE && settings.auto_resolution && turns > 1) {
-        const float fits = budget * (float)(turns - 1) * 0.85f, fewest = card * least * least / (ease * ease);
+        const float fits = (all - budget) * 0.85f, same = SDL_min(card, 1.5f);      /* same: with any lines */
+        const float fewest = same + (card - same) * least * least / (ease * ease);
         if (now - changed > wait && (fewest < fits || (!quick && now - changed > 60 * SECOND))) {
             ease = SDL_clamp(ease * sqrtf(fits / card), least, ease);
             turns--;
@@ -308,10 +314,10 @@ int pace_turns(Uint64 refresh)
         trying = 1;
         tries = SDL_min(tries + 1, 5);
         change(48);
-    } else if (turns == 1 && ease < 1 && card + 0.5f < budget && now - changed > SDL_max(patience, quick ? SECOND : (card < budget * 0.6f ? 4 : 8) * SECOND)) {
+    } else if (turns == 1 && ease < 1 && card + 0.5f < all && now - changed > SDL_max(patience, quick ? SECOND : (card < budget * 0.6f ? 4 : 8) * SECOND)) {
         /* The same with the lines: a card that could draw more slows down until it is busy for 7 to 9 parts of 10. So a few
          * more are tried, until it takes longer in earnest */
-        const float by = SDL_clamp(sqrtf(budget * 0.75f / SDL_max(card, 0.1f)), 1.1f, quick ? 1.6f : 1.25f), before = ease;
+        const float by = SDL_clamp(sqrtf(all * 0.75f / SDL_max(card, 0.1f)), 1.1f, quick ? 1.6f : 1.25f), before = ease;
         ease = SDL_min(ceilf(ease * by * 64) / 64, 1.0f);
         if (probing)                        /* it could do the last ones as well */
             patience /= 2;
