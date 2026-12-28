@@ -61,6 +61,24 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    /** The game ends now, and a driver chosen in it is only used by a new process: this has one started. "ok:", or "error:" and why. */
+    @SuppressWarnings("unused")
+    public static String startAgain() {
+        if (mSingleton == null) {
+            return "error:the app is closing";
+        }
+        try {
+            LogFiles.note(mSingleton, "is to start again");
+            mSingleton.startActivity(new Intent(mSingleton, AgainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(AgainActivity.AFTER, android.os.Process.myPid()));
+            return "ok:";
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't start again", e);
+            return "error:" + e.getMessage();
+        }
+    }
+
     /** Where the app's own libraries are, with libadrenotools' hooks. */
     @SuppressWarnings("unused")
     public static String nativeLibraryDir() {

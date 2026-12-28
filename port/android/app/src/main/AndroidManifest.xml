@@ -49,6 +49,16 @@
             android:noHistory="true"
             android:exported="false" />
 
+        <!-- Starts the game again after it has ended, for another graphics driver -->
+        <activity
+            android:name=".AgainActivity"
+            android:process=":again"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <!-- Hands the shared log to the app it is shared with, and to no other -->
         <provider
             android:name=".LogProvider"

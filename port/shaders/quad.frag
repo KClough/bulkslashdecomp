@@ -95,7 +95,11 @@ vec4 dot_color(ivec2 p)
 vec3 film_dot(ivec2 p)
 {
     p = clamp(p, ivec2(0), ivec2(width - 1, height - 1));
+#ifdef LEAN
+    uint c = REST(uint(4096 + p.y * width + p.x));
+#else
     uint c = rest[4096 + p.y * width + p.x];
+#endif
     return vec3(float(c & 255u), float(c >> 8 & 255u), float(c >> 16 & 255u)) / 255.0;
 }
 
@@ -135,11 +139,11 @@ void main()
         vec2 p = uvq.xy / uvq.z * vec2(width, height);
         vec2 across = fwidth(p);
         float wide = max(across.x, across.y);
-        if (rest[4095] == uint(width << 16 | height) && format == 5u && drawing == 0u) {
+        if (REST(4095) == uint(width << 16 | height) && format == 5u && drawing == 0u) {
             /* a film's picture, which has all of its colors; between sixteen dots, softer than between four */
             dot = 0x8000u;
             blended = true;
-            if (rest[4094] == 0u)
+            if (REST(4094) == 0u)
                 blend = film_dot(ivec2(floor(p)));
             else {
                 vec2 q = p - 0.5, f = fract(q);
@@ -262,7 +266,7 @@ void main()
     }
     uint priorities = reg(0xF0u + (priority & 6u)), ratios = reg(0x100u + (ratio & 6u));
     uint level = priorities >> ((priority & 1u) * 8u) & 7u, strength = ratios >> ((ratio & 1u) * 8u) & 31u;
-    uint flags = (rgb ? 1u : 0u) | (shadow ? 2u : 0u) | ((rest[number & 2047u] >> 24 & 1u) << 2) | (command.z & 48u) >> 1 | (command.z & 128u) >> 2;    /* 8: a panel, 16: it shines, 24: a little, 32: never */
+    uint flags = (rgb ? 1u : 0u) | (shadow ? 2u : 0u) | ((REST(number & 2047u) >> 24 & 1u) << 2) | (command.z & 48u) >> 1 | (command.z & 128u) >> 2;    /* 8: a panel, 16: it shines, 24: a little, 32: never */
     if (level == 0u)
         discard;
     color_out = vec4(color * weight, weight);

@@ -340,6 +340,9 @@ static void menu(void)
     while (menu_shown()) {
         const Uint64 end = SDL_GetTicksNS() + 16000000;
         wide_frame();
+#if PHONE
+        phone_test_step();
+#endif
         render_frame(1);
         wait_until(end);
         events();
@@ -917,7 +920,7 @@ int main(int count, char **args)
     disc_close();
     render_end();
 #if PHONE
-    phone_driver_works();
+    phone_end();
 #endif
     input_close();
     if (log_file)

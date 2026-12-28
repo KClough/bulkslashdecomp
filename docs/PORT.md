@@ -37,6 +37,11 @@ it makes the test app (`….bulkslash.test`, with a key of this computer: one fr
 - Phones have shaders of their own: `_lean`, `_anew` (with "Drawn" textures) and `_sky`, from the same files. In them what looks
   up a dot is written once, in a loop, and nothing is kept in an array: both made the PC's shader several times slower there.
   They draw the same as the PC's, but for a few dots by 2 of 255 with "Drawn".
+- Phones read the Saturn's memory from textures (`saturn.glsl`), not from buffers as the PC does: Adreno's two drivers both take
+  about 20 ns for a dot of the screen with "Drawn" from buffers, for about ten look-ups of three reads each.
+- F1 > Android > Speed test draws the stage's picture with one setting after the other changed; the chip's times are in log.txt.
+- A driver is only used by a new process: "Restart to use this driver", or "Restart the game" while one waits, ends the app, and
+  `AgainActivity` starts it again.
 - performance.txt has the chip's time for each part of a picture. What a phone can't draw 120 times a second with 600 lines it
   draws 60 times, with more lines (`pace.c`).
 - When Android takes the activity away without finishing it, the game waits for the next one

@@ -410,7 +410,7 @@ void scroll_screen(uint n, vec2 screen)
     l.priority = priority * 8u + 5u - (n == 0u ? 1u : n + 1u);
     l.ratio = float(reg(0x108u + (n & 2u)) >> ((n & 1u) * 8u) & 31u) / 32.0;
     l.mixes = (calc >> n & 1u) != 0u && (choice == 0u || choice == 1u && d.special ||
-              choice >= 2u && (d.rgb || (rest[d.number & 2047u] >> 24 & 1u) != 0u));
+              choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
     l.offset = (reg(0x110u) >> n & 1u) != 0u;
     l.second = (reg(0x112u) >> n & 1u) != 0u;
     l.cover = cover;
@@ -660,7 +660,7 @@ void turning_screen(vec2 screen, vec2 seen)
     l.priority = priority * 8u + 5u;
     l.ratio = float(reg(0x10Cu) & 31u) / 32.0;
     l.mixes = (reg(0xECu) & 16u) != 0u && (choice == 0u || choice == 1u && d.special ||
-              choice >= 2u && (d.rgb || (rest[d.number & 2047u] >> 24 & 1u) != 0u));
+              choice >= 2u && (d.rgb || (REST(d.number & 2047u) >> 24 & 1u) != 0u));
     l.offset = (reg(0x110u) & 16u) != 0u;
     l.second = (reg(0x112u) & 16u) != 0u;
     l.cover = 1.0;

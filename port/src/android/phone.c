@@ -78,8 +78,8 @@ void phone_forget_disc(void)
 
 /* ---- Vulkan drivers: gpu_drivers/NAME/ has the files, and library.txt says which of them it is ---- */
 
-static char wanted[DRIVER_NAME];
-static int wanted_read, tried;
+static char wanted[DRIVER_NAME], in_use[DRIVER_NAME];
+static int wanted_read, tried, starts_again;
 static SDL_Mutex *lock;
 static char picked[2048], said[200];        /* picked: by the system's window, on its own thread */
 
@@ -102,6 +102,7 @@ void phone_driver_choose(const char *name)
 {
     char path[2100];
 
+    said[0] = 0;
     SDL_strlcpy(wanted, name, sizeof wanted);
     wanted_read = 1;
     file_of(path, sizeof path, "gpu_driver.txt");
@@ -179,10 +180,23 @@ void phone_events(void)
         SDL_strlcpy(said, "It can't be installed", sizeof said);
     else if (!SDL_strncmp(answer, "ok:", 3)) {
         phone_driver_choose(answer + 3);
-        SDL_strlcpy(said, "Installed. Quit and start again to use it", sizeof said);
+        SDL_strlcpy(said, "Installed. Restart the game to use it", sizeof said);
     } else
         SDL_snprintf(said, sizeof said, "Not installed: %s", SDL_strncmp(answer, "error:", 6) ? answer : answer + 6);
     log_line("driver: %s (%s)", said, answer);
+}
+
+int phone_driver_waits(void) { return SDL_strcmp(phone_driver(), in_use) != 0; }
+
+void phone_start_again(void) { starts_again = 1; }
+
+void phone_end(void)
+{
+    char answer[200];
+
+    phone_driver_works();
+    if (starts_again && (!ask_java("startAgain", NULL, answer, sizeof answer) || SDL_strncmp(answer, "ok:", 3)))
+        log_line("the app can't start again by itself: %s", answer);
 }
 
 static void guard(char *path, size_t size) { file_of(path, size, "gpu_driver_trying"); }
@@ -221,6 +235,7 @@ void phone_driver_load(void)
     if (vulkan) {
         PDO_SetAndroidVulkanLibrary(vulkan);
         tried = 1;
+        SDL_strlcpy(in_use, wanted, sizeof in_use);
         log_line("driver %s is used", wanted);
     } else {
         log_line("driver %s: %s. The phone's own one is used", wanted, why);
@@ -283,6 +298,7 @@ void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int part)
 {
     static int now, asked[TIMES_KEPT], off;     /* 1: the whole picture, 2: its parts too */
     static int all;
+    char unused[8];
     int i;
 
     if (off || (part != PART_START && part != PART_END && !all))
@@ -307,7 +323,7 @@ void phone_time(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *commands, int part)
             parts_count += asked[now] == 2;
         }
     }
-    all = settings.performance_log;
+    all = settings.performance_log || phone_test(unused, sizeof unused);
     off = !PDO_GPUVulkanTime(gpu, commands, now * PLACES, PLACES);
 }
 
@@ -343,6 +359,95 @@ void phone_say(char *text, size_t size)
     chip_sum = 0;
     chip_most = 0;
     chip_count = 0;
+}
+
+/* ---- the speed test ---- */
+
+enum { TEST_REST = 24, TEST_FOR = 72 };     /* pictures: the first ones are still as before, or the card is still getting faster */
+static const char *const tests[] = {
+    "as set, 720 lines", "1080 lines", "480 lines", "textures: Smooth", "textures: Off", "distant ground: Original", "no reflections", "no glow",
+    "no ambient occlusion", "no effects at all", "no effects, textures: Off", "as set, 720 lines, again"
+};
+static int test = -1, test_pictures, was_full;
+static Settings test_was;
+
+static void test_set(int which)
+{
+    settings = test_was;
+    settings.auto_resolution = 0;
+    settings.sampling = 1;
+    settings.resolution = which == 1 ? 4 : which == 2 ? 2 : 3;
+    settings.performance_log = 0;
+    if (which == 3)
+        settings.smooth_textures = 1;
+    if (which == 4 || which == 10)
+        settings.smooth_textures = 0;
+    if (which == 5)
+        settings.calm_ground = 0;
+    if (which == 6 || which == 9 || which == 10)
+        settings.water = settings.floors = 0;
+    if (which == 7 || which == 9 || which == 10)
+        settings.glow = settings.explosion_light = 0;
+    if (which == 8 || which == 9 || which == 10)
+        settings.corners = 0;
+    if (which == 9 || which == 10)
+        settings.motion_blur = 0;
+}
+
+void phone_test_start(void)
+{
+    said[0] = 0;
+    if (stage_number < 0) {
+        SDL_strlcpy(said, "Only in a stage: play a little first", sizeof said);
+        return;
+    }
+    test_was = settings;
+    test = test_pictures = 0;
+    was_full = full_speed;
+    log_line("speed test, stage %d, driver %s, textures %d, reflections %d %d, glow %d %d, corners %d", stage_number + 1,
+             in_use[0] ? in_use : "of the phone", settings.smooth_textures, settings.water, settings.floors, settings.glow,
+             settings.explosion_light, settings.corners);
+}
+
+int phone_test(char *text, size_t size)
+{
+    if (test < 0)
+        return 0;
+    SDL_snprintf(text, size, "%d of %d: %s", test + 1, (int)SDL_arraysize(tests), tests[test]);
+    return 1;
+}
+
+void phone_test_stop(void)
+{
+    if (test < 0)
+        return;
+    test = -1;
+    settings = test_was;
+    if (!was_full)
+        phone_full_speed(0);
+}
+
+void phone_test_step(void)
+{
+    char text[400];
+
+    if (test < 0)
+        return;
+    if (!test_pictures)
+        test_set(test);
+    phone_full_speed(1);
+    if (test_pictures == TEST_REST)
+        phone_say(text, sizeof text);       /* forgets what was */
+    if (++test_pictures < TEST_FOR)
+        return;
+    phone_say(text, sizeof text);
+    log_line("  %s: %s", tests[test], text);
+    test_pictures = 0;
+    if (++test < (int)SDL_arraysize(tests))
+        return;
+    phone_test_stop();
+    log_line("speed test done");
+    SDL_strlcpy(said, "Done, it is in the log: long press the app's icon, Share log", sizeof said);
 }
 
 /* ---- what the driver made of the shaders: it takes long, and most phones don't keep it ---- */

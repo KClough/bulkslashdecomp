@@ -34,7 +34,12 @@ static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2], *sky_pipeline;
 #endif
 /* which of the settings can be had already; on a phone some come later: see later() */
 static struct { int effects, blur, corners, glow, anew; } have = { !PHONE, !PHONE, !PHONE, !PHONE, !PHONE };
-static SDL_GPUBuffer *vdp1_buffer, *vdp2_buffer, *rest_buffer, *vertex_buffer;
+static SDL_GPUBuffer *vertex_buffer;
+#if PHONE                                   /* VDP1's memory, VDP2's and the rest; for phones in textures of a word each dot */
+static SDL_GPUTexture *saturn[3];
+#else
+static SDL_GPUBuffer *saturn[3];
+#endif
 static SDL_GPUTransferBuffer *upload, *rest_upload;
 static SDL_GPUTexture *targets[4], *drawn, *scene, *world, *sky, *effects, *blurred, *corners, *near_glow[2], *wide_glow[2];
 static SDL_GPUTexture *output, *menu_texture;       /* output: as large as in the window */
@@ -75,8 +80,8 @@ static SDL_GPUShader *shader(const Uint32 *code, size_t size, int fragment, int 
     info.entrypoint = "main";
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
     info.stage = fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
-    info.num_samplers = (Uint32)samplers;
-    info.num_storage_buffers = (Uint32)buffers;
+    info.num_samplers = (Uint32)(samplers + (PHONE ? buffers : 0));
+    info.num_storage_buffers = (Uint32)(PHONE ? 0 : buffers);
     info.num_uniform_buffers = (Uint32)uniforms;
     return check(SDL_CreateGPUShader(gpu, &info), "A shader can't be used");
 }
@@ -91,6 +96,36 @@ static SDL_GPUBuffer *buffer(Uint32 size, SDL_GPUBufferUsageFlags usage)
     info.usage = usage;
     return check(SDL_CreateGPUBuffer(gpu, &info), "Not enough video memory");
 }
+
+#if PHONE
+/* A texture of so many words, so many of them in a row */
+static SDL_GPUTexture *words(Uint32 count, Uint32 across)
+{
+    SDL_GPUTextureCreateInfo info;
+
+    SDL_zero(info);
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = SDL_GPU_TEXTUREFORMAT_R32_UINT;
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = across;
+    info.height = (count + across - 1) / across;
+    info.layer_count_or_depth = info.num_levels = 1;
+    return check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
+}
+
+static void send_words(SDL_GPUCopyPass *pass, SDL_GPUTransferBuffer *from, Uint32 offset, SDL_GPUTexture *to, Uint32 count, Uint32 across)
+{
+    const SDL_GPUTextureTransferInfo a = { from, offset, across, 0 };
+    SDL_GPUTextureRegion b;
+
+    SDL_zero(b);
+    b.texture = to;
+    b.w = across;
+    b.h = (count + across - 1) / across;
+    b.d = 1;
+    SDL_UploadToGPUTexture(pass, &a, &b, true);
+}
+#endif
 
 /* For 2 to 4 of the targets; a shadow makes what is there darker */
 static SDL_GPUGraphicsPipeline *make_quads(int shadow, int count, int lean)
@@ -257,13 +292,31 @@ static SDL_GPUTexture *small_texture(SDL_GPUTextureFormat format)
     return check(SDL_CreateGPUTexture(gpu, &info), "Not enough video memory");
 }
 
+/* For the shaders that read it; samplers: how many others they have */
+static void bind_memory(SDL_GPURenderPass *pass, int samplers)
+{
+#if PHONE
+    SDL_GPUTextureSamplerBinding from[3];
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        from[i].texture = saturn[i];
+        from[i].sampler = sampler;
+    }
+    SDL_BindGPUFragmentSamplers(pass, (Uint32)samplers, from, 3);
+#else
+    (void)samplers;
+    SDL_BindGPUFragmentStorageBuffers(pass, 0, saturn, 3);
+#endif
+}
+
 /* Some drivers wait with the work until something is drawn: draws nothing, once, into textures of one dot */
 static void try_out(const Job *job)
 {
     static const Uint8 nothing[1024];
     static const SDL_Rect nowhere;
     SDL_GPUCommandBuffer *commands = check(SDL_AcquireGPUCommandBuffer(gpu), "The graphics card doesn't answer");
-    SDL_GPUBuffer *buffers[3] = { vdp1_buffer, vdp2_buffer, rest_buffer }, *corner = NULL;
+    SDL_GPUBuffer *corner = NULL;
     SDL_GPUTexture *seen = small_texture(output_format), *drawn_to[4];
     SDL_GPUTextureSamplerBinding from[8];
     SDL_GPUColorTargetInfo to[4];
@@ -298,7 +351,7 @@ static void try_out(const Job *job)
     if (job->samplers)
         SDL_BindGPUFragmentSamplers(pass, 0, from, (Uint32)job->samplers);
     if (job->buffers)
-        SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, (Uint32)job->buffers);
+        bind_memory(pass, job->samplers);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
     done = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
@@ -475,9 +528,15 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     sampler = check(SDL_CreateGPUSampler(gpu, &nearest), "The graphics card can't draw this");
     nearest.min_filter = nearest.mag_filter = SDL_GPU_FILTER_LINEAR;
     between = check(SDL_CreateGPUSampler(gpu, &nearest), "The graphics card can't draw this");
-    vdp1_buffer = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    vdp2_buffer = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    rest_buffer = buffer(FILM_ROOM * 4, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+#if PHONE
+    saturn[0] = words(VRAM / 4, 512);
+    saturn[1] = words(VRAM / 4, 512);
+    saturn[2] = words(FILM_ROOM, 256);
+#else
+    saturn[0] = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    saturn[1] = buffer(VRAM, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    saturn[2] = buffer(FILM_ROOM * 4, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+#endif
     SDL_zero(t);
     t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     t.size = VRAM * 2;
@@ -901,11 +960,19 @@ static void send_all(SDL_GPUCommandBuffer *commands)
 #endif
     pass = SDL_BeginGPUCopyPass(commands);
     if (fresh) {
-        send(pass, upload, 0, vdp1_buffer, VRAM);
-        send(pass, upload, VRAM, vdp2_buffer, VRAM);
+#if PHONE
+        send_words(pass, upload, 0, saturn[0], VRAM / 4, 512);
+        send_words(pass, upload, VRAM, saturn[1], VRAM / 4, 512);
     }
     if (rest_sent)
-        send(pass, rest_upload, 0, rest_buffer, rest_sent * 4);
+        send_words(pass, rest_upload, 0, saturn[2], rest_sent, 256);
+#else
+        send(pass, upload, 0, saturn[0], VRAM);
+        send(pass, upload, VRAM, saturn[1], VRAM);
+    }
+    if (rest_sent)
+        send(pass, rest_upload, 0, saturn[2], rest_sent * 4);
+#endif
     if (more)
         send(pass, more, 0, vertex_buffer, size);
     SDL_EndGPUCopyPass(pass);
@@ -953,16 +1020,12 @@ static SDL_GPUGraphicsPipeline *screen_with(int more) { return screen_pipeline[m
 static void draw_all(SDL_GPUCommandBuffer *commands)
 {
     struct { float size[4]; Uint32 options[4]; float sides[4], world[4]; Turning turning[2]; } frame;
-    SDL_GPUBuffer *buffers[3];
     const int more = effects_wanted();
     SDL_GPUColorTargetInfo to[4];
     SDL_GPUTextureSamplerBinding from[2];
     SDL_GPURenderPass *pass;
     int i;
 
-    buffers[0] = vdp1_buffer;
-    buffers[1] = vdp2_buffer;
-    buffers[2] = rest_buffer;
     SDL_zeroa(to);
     SDL_zero(frame);
     frame.size[0] = across();
@@ -999,7 +1062,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
             if (shadow != batches[i].shadow) {
                 shadow = batches[i].shadow;
                 SDL_BindGPUGraphicsPipeline(pass, shadow ? shadow_pipeline[more] : quads_with(more));
-                SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
+                bind_memory(pass, 0);
             }
             SDL_SetGPUScissor(pass, &r);
             SDL_DrawGPUPrimitives(pass, batches[i].count, 1, batches[i].first, 0);
@@ -1024,7 +1087,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         from[i].sampler = sampler;
     }
     SDL_BindGPUFragmentSamplers(pass, 0, from, 2);
-    SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
+    bind_memory(pass, 2);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
 #if PHONE
@@ -1050,7 +1113,7 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
         SDL_BindGPUGraphicsPipeline(pass, screen_with(0));
 #endif
         SDL_BindGPUFragmentSamplers(pass, 0, from, 2);
-        SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 3);
+        bind_memory(pass, 2);
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
     }

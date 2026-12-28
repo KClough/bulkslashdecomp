@@ -137,7 +137,9 @@ static char drivers[DRIVERS][DRIVER_NAME];
 static int driver_count;
 enum { INSTALL, OWN, INSTALLED };
 #define FULL_SPEED (INSTALLED + driver_count)
-#define OTHER_DISC (FULL_SPEED + 1)
+#define SPEED_TEST (FULL_SPEED + 1)
+#define OTHER_DISC (FULL_SPEED + 2)
+#define START_AGAIN (FULL_SPEED + 3)         /* only with another driver chosen than the one in use */
 
 static void press_phone(void)
 {
@@ -145,9 +147,14 @@ static void press_phone(void)
         phone_driver_install();
     else if (line == FULL_SPEED)
         settings.full_speed ^= 1;
-    else if (line == OTHER_DISC) {
+    else if (line == SPEED_TEST)
+        phone_test_start();
+    else if (line == OTHER_DISC || line == START_AGAIN) {
         if (sure == line) {
-            phone_forget_disc();
+            if (line == OTHER_DISC)
+                phone_forget_disc();
+            else
+                phone_start_again();
             quits = 1;
         }
         sure = sure == line ? 0 : line;
@@ -163,6 +170,10 @@ static const char *phone_row(int row)
         return "Install a driver...";
     if (row == FULL_SPEED)
         return settings.full_speed ? "GPU at full speed: On" : "GPU at full speed: Off";
+    if (row == SPEED_TEST)
+        return "Speed test";
+    if (row == START_AGAIN)
+        return sure == row ? "Restart: press again" : "Restart to use this driver";
     if (row == OTHER_DISC)
         return sure == row ? "Another disc: press again" : "Choose another disc";
     SDL_snprintf(text, sizeof text, "%s %.27s", !strcmp(phone_driver(), row == OWN ? "" : drivers[row - INSTALLED]) ? "*" : " ",
@@ -174,10 +185,15 @@ static const char *phone_help(int row)
 {
     if (row == FULL_SPEED)
         return "In stages that need it. Off: saves power. Adreno only";
+    if (row == START_AGAIN)
+        return "This run is lost, your saves stay";
     if (phone_driver_said() && row != OTHER_DISC)
         return phone_driver_said();
+    if (row == SPEED_TEST)
+        return "In a stage. Half a minute, then share the log";
     return row == INSTALL ? "For Adreno: Turnip, a .zip as it comes or a .so" : row == OTHER_DISC ?
-        "Quits; the next start asks for it. Your saves stay" : "Used from the next start of the app on";
+        "Quits; the next start asks for it. Your saves stay" : phone_driver_waits() ? "The one with the * is used after a restart" :
+        "The one with the * is in use";
 }
 #endif
 
@@ -192,7 +208,7 @@ static int rows(void)
             driver_count = phone_drivers(drivers);
             read = SDL_GetTicks();
         }
-        return OTHER_DISC + 2;
+        return OTHER_DISC + 2 + phone_driver_waits();
     }
 #endif
     if (page == MAIN)
@@ -493,6 +509,13 @@ static void press(void)
         if (sure == line) {
             restarts = line == RESTART;
             quits = line == QUIT;
+#if PHONE
+            if (restarts && phone_driver_waits()) {     /* that needs the whole app to start again */
+                phone_start_again();
+                restarts = 0;
+                quits = 1;
+            }
+#endif
             close();
         }
         sure = sure == line ? 0 : line;
@@ -621,6 +644,16 @@ int menu_event(const SDL_Event *e)
             menu_open();
         return open;
     }
+#if PHONE
+    {
+        char text[8];
+        if (phone_test(text, sizeof text)) {
+            if (open || no)
+                phone_test_stop();
+            return 1;
+        }
+    }
+#endif
     if (open)
         close();
     else if (no)
@@ -772,6 +805,20 @@ SDL_Surface *menu_picture(void)
 
     need_pen();
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
+#if PHONE
+    {
+        char text[80];
+        if (phone_test(text, sizeof text)) {
+            SDL_SetRenderDrawColor(pen, 0, 0, 0, 0);
+            SDL_RenderClear(pen);
+            fill(LEFT, 4, RIGHT - LEFT, 28, 8, 16, 48, 236);
+            write(LEFT + 8, 8, 1, "Speed test");
+            write(LEFT + 8, 20, 0, text);
+            SDL_RenderPresent(pen);
+            return picture;
+        }
+    }
+#endif
     SDL_SetRenderDrawColor(pen, 0, 0, 0, 96);               /* the game is darker behind it */
     SDL_RenderClear(pen);
     fill(LEFT, top, RIGHT - LEFT, high, 8, 16, 48, 236);
