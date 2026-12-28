@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- The arrow to the next target often pointed the wrong way. Thanks to KClough.
+
 ## [1.0.0] - 2026-12-28
 
 First release. Compared with the Saturn original:
