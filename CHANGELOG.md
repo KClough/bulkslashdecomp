@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- Save states, in the settings: six slots, at any point in the game.
+- Save states, in the settings: six slots, at any point in the game. They only work with the version that made them. Thanks to KClough.
 
 ## [1.0.1] - 2026-12-28
 
