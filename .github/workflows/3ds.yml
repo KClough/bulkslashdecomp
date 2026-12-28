@@ -1,5 +1,5 @@
 name: 3DS
-# Builds the New 3DS version (.3dsx and .cia); a tag named 3ds-v* also publishes them. What is made with a disc (port/gen, port/n3ds/gen)
+# Builds the New 3DS version (.3dsx and .cia); a tag named 3ds-v* also publishes them, with a QR code. What is made with a disc (port/gen, port/n3ds/gen)
 # comes from the branch n3ds-gen: port/n3ds/tools/inputs.sh puts it there.
 on:
   push:
@@ -52,9 +52,28 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # The release's text and its QR code: made each time, so that a tag finds no surprise
+  page:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: QR code and text
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '3ds-v0.0.0' }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qrencode zbar-tools
+          port/n3ds/cia/release_page.sh "$TAG" "$GITHUB_REPOSITORY" "$PWD/page"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-page
+          path: page/*
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/3ds-v')
-    needs: build
+    needs: [build, page]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,11 +83,15 @@ jobs:
         with:
           name: bulkslash-3ds
           path: files
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-page
+          path: page
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           (cd files && sha256sum -c *.sha256)
-          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --prerelease --title "Bulk Slash for New 3DS ${TAG#3ds-}" --notes-file port/n3ds/RELEASE.md
+          gh release create "$TAG" files/* page/bulkslash-qr.png --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --title "Bulk Slash for New 3DS ${TAG#3ds-}" --notes-file page/notes.md

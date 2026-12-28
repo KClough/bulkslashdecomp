@@ -18,6 +18,10 @@ Pick one:
 - `bulkslash.cia` puts the game on the HOME Menu: install it with FBI
 - `bulkslash.3dsx` starts from the Homebrew Launcher: copy it to `/3ds/`
 
+Or scan this with FBI (Remote Install, then Scan QR Code) to install the CIA of this version:
+
+{QR}
+
 What is in it:
 
 - 30 pictures a second in the stages, as on the Saturn, in 3D and in wide screen
