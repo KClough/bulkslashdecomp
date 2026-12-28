@@ -16,13 +16,16 @@ game in it: don't share one.
 
 ## Build
 
-Nothing from the disc is in the repo. Two folders are made from yours and never committed: `port/gen/` and `port/n3ds/gen/`.
+Two folders are made with the disc: `port/gen/` and `port/n3ds/gen/`, the game's code as C. The branch `n3ds-gen` has them ready, for the automatic build
+(`.github/workflows/3ds.yml`): copy its `port/` over this one and go on with step 3. No other part of the game is in the repo.
 
 1. As for the desktop: the disc in `gamefiles/`, `tools/build.py --en`, `port/tools/translate.py --en`.
 2. The sound chip's programs as C: `port/n3ds/tools/driver.py build/en/1ST.BIN` and `port/n3ds/tools/dsp_programs.py LIST`.
    LIST comes from a run of the computer build (`host.mk`) made with `X=-DDSP_DUMP`.
 3. `make -C port -f n3ds/n3ds.mk` with a current devkitARM, libctru and citro3d: `build/n3ds-play/bulkslash.3dsx`.
 4. `port/n3ds/cia/build.sh` with makerom: `build/n3ds-play/bulkslash.cia`.
+
+After a change to `match/`, `decomp/`, `tools/`, `port/tools/translate.py` or `port/n3ds/tools/`, the automatic build stops until `port/n3ds/tools/inputs.sh put FOLDER` has renewed `n3ds-gen`.
 
 ## Controls
 

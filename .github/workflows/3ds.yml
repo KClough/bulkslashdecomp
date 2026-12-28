@@ -1,0 +1,74 @@
+name: 3DS
+# Builds the New 3DS version (.3dsx and .cia); a tag named 3ds-v* also publishes them. What is made with a disc (port/gen, port/n3ds/gen)
+# comes from the branch n3ds-gen: port/n3ds/tools/inputs.sh puts it there.
+on:
+  push:
+    branches: [n3ds]
+    tags: ['3ds-v*']
+  pull_request:
+    branches: [n3ds]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitarm:20260610
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: n3ds-gen
+          persist-credentials: false
+          path: .gen
+      - name: The files made with a disc
+        run: |
+          git config --global --add safe.directory "$PWD"
+          [ "$(port/n3ds/tools/inputs.sh sum)" = "$(cat .gen/made_from)" ] ||
+            { echo "::error::What port/gen is made with has changed: make it again, and put it in the branch n3ds-gen with port/n3ds/tools/inputs.sh"; exit 1; }
+          cp -R .gen/port . && rm -rf .gen
+      # 0.19.0 needs a newer glibc than this image has
+      - name: makerom
+        env:
+          URL: https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip
+          SHA256: dd596854718c195c6e3229286be485b122921715555af8ae5cf8e9a465d9f970
+        run: |
+          curl -fsSL --retry 3 -o /tmp/makerom.zip "$URL"
+          echo "$SHA256  /tmp/makerom.zip" | sha256sum -c
+          unzip -o /tmp/makerom.zip -d /tmp/makerom
+          chmod +x /tmp/makerom/makerom
+      - name: Build
+        run: |
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:$PATH"
+          make -j"$(nproc)" -C port -f n3ds/n3ds.mk
+          MAKEROM=/tmp/makerom/makerom port/n3ds/cia/build.sh
+          mkdir out && cp build/n3ds-play/bulkslash.3dsx build/n3ds-play/bulkslash.cia out/
+          cd out && for f in *; do sha256sum "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bulkslash-3ds
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/3ds-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bulkslash-3ds
+          path: files
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd files && sha256sum -c *.sha256)
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --title "Bulk Slash for New 3DS ${TAG#3ds-}" --notes-file port/n3ds/RELEASE.md

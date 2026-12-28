@@ -56,7 +56,7 @@ for line in open(sys.argv[1]):
     p = line.split()
     if len(p) == 513:
         programs[p[0]] = [int(x, 16) for x in p[1:]]
-text = '/* Made by port/n3ds/tools/dsp_programs.py from the player\'s disc: not to be shared */\n#include "dsp.h"\n\n'
+text = '/* Made by port/n3ds/tools/dsp_programs.py from the disc: change that, not this */\n#include "dsp.h"\n\n'
 for h in sorted(programs):
     text += make('program_' + h, programs[h]) + '\n'
 text = text.replace('#include "dsp.h"\n', '#include "dsp.h"\n#pragma GCC diagnostic ignored "-Wunused-variable"\n#pragma GCC diagnostic ignored "-Wunused-but-set-variable"\n', 1)

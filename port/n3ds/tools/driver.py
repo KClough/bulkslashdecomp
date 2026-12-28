@@ -339,7 +339,7 @@ def run(l):
         t += f'    {{ {" ".join(lines)} }}   /* {a:X}: {data[a:o.at].hex()} */\n'
     return t
 
-text = '/* Made by port/n3ds/tools/driver.py from the player\'s disc: not to be shared */\n'
+text = '/* Made by port/n3ds/tools/driver.py from the disc: change that, not this */\n'
 # To know this driver again: which of its words count, and a sum of them. Not the words themselves: they are the game's
 text += f'enum {{ DRIVER_END = 0x{END:X} }};\nstatic const u16 driver_counts[DRIVER_END / 32] = {{\n'
 known = bytearray(END)
