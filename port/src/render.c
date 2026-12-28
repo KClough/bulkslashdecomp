@@ -31,13 +31,14 @@ static SDL_GPUGraphicsPipeline *quad_pipeline[3], *shadow_pipeline[3], *screen_p
     *corners_pipeline, *shine_pipeline, *effects_pipeline, *blur_pipeline;
 #if PHONE                                   /* with the edges drawn anew: the others are the lean ones */
 static SDL_GPUGraphicsPipeline *quad_anew[3], *screen_anew[2], *sky_pipeline;
+static SDL_GPUGraphicsPipeline *screen_bare[2], *screen_one[2];     /* for the tiles with no scroll screen, and with one: see panels_where() */
 static SDL_GPUGraphicsPipeline *dots_pipeline, *edges_pipeline, *screen_kept[2], *sprites_pipeline, *quad_kept[3];    /* the same in steps, for stages: see layers_dots() */
 static SDL_GPUTexture *panels[3], *grounds[3];      /* the layers' dots, their kinds, their edges */
 static SDL_GPUTexture *sprites[3];          /* the same of VDP1's pictures */
 static int panels_old;
 #endif
 /* which of the settings can be had already; on a phone some come later: see later() */
-static struct { int effects, blur, corners, glow, anew, kept; } have = { !PHONE, !PHONE, !PHONE, !PHONE, !PHONE, 0 };
+static struct { int effects, blur, corners, glow, anew, kept, tiles; } have = { !PHONE, !PHONE, !PHONE, !PHONE, !PHONE, 0, 0 };
 static SDL_GPUBuffer *vertex_buffer;
 #if PHONE                                   /* VDP1's memory, VDP2's and the rest; for phones in textures of a word each dot */
 static SDL_GPUTexture *saturn[3];
@@ -338,6 +339,12 @@ static const Job effect_jobs[] = {
 #endif
     SCREEN(corners_pipeline, corners_frag, 1, 0, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, 1),
     SCREEN(shine_pipeline, glow_frag, 1, 0, 1, GLOW, 1),
+#if PHONE
+    SCREEN(screen_bare[0], vdp2_bare_frag, 2, 3, 2, output_format, 1),
+    SCREEN(screen_bare[1], vdp2_bare_frag, 2, 3, 2, output_format, 3),
+    SCREEN(screen_one[0], vdp2_one_frag, 2, 3, 2, output_format, 1),
+    SCREEN(screen_one[1], vdp2_one_frag, 2, 3, 2, output_format, 3),
+#endif
 };
 #if PHONE
 static const Job anew_jobs[] = {
@@ -501,6 +508,7 @@ static void look(void)
                 there(&screen_anew[1]);
     have.kept = have.anew && there(&dots_pipeline) && there(&edges_pipeline) && there(&screen_kept[0]) && there(&screen_kept[1]) &&
                 there(&sprites_pipeline) && there(&quad_kept[0]) && there(&quad_kept[1]) && there(&quad_kept[2]);
+    have.tiles = there(&screen_bare[0]) && there(&screen_bare[1]) && there(&screen_one[0]) && there(&screen_one[1]);
     if (SDL_GetAtomicInt(&later_works))
         return;
     if (!saved) {                           /* not while one is made: some drivers crash */
@@ -1466,6 +1474,202 @@ static void layers_dots(SDL_GPUCommandBuffer *commands, View *v)
     v->region[1] = place_y;
     v->region[2] = beside;
 }
+
+/* ---- Where a stage's picture has no panels ----
+ * Most of it is only the ground, the sky and VDP1's picture. A shorter shader draws that; the whole one the tiles with a dot of a
+ * scroll screen in them. The picture is the same. */
+
+enum { TILE = 16, TILES_X = 512, TILES_Y = 288, MOST_RECTS = 512 };       /* dots of the picture; up to 8K */
+static Uint8 panel_tiles[TILES_Y][TILES_X];
+
+/* As panel_place() in vdp2.frag, for the middle of a dot */
+static int panel_place(int n, const View *v, float *x, float *y)
+{
+    const float out_by = v->sides[0] * v->sides[1];
+    float left = n == 0 && *y < 40 ? 0 : *y < 176 ? 88 : 100, right = *y < 192 ? 248 : 232;
+
+    if (v->sides[2] > 0) {
+        const float move = v->sides[2] * v->sides[1];
+        if (*y + move < 112)
+            *y += move;
+        else if (*y - move >= 112)
+            *y -= move;
+        else
+            return 0;
+        return *y >= 0 && *y < 224;
+    }
+    if (v->sides[0] == 0)
+        return 1;
+    if (n == 0 && *y >= 88 && *y < 112) {
+        left = 0;
+        right = 1000;
+    }
+    if (left > 0 && *x + out_by < left)
+        *x += out_by;
+    else if (*x - out_by >= right)
+        *x -= out_by;
+    else if (*x < left || *x >= right)
+        return 0;
+    return *x >= 0 && *x < 320;
+}
+
+/* Has a cell of a scroll screen no dot at all? As cells() in vdp2.frag */
+static int cell_empty(int n, u32 x, u32 y)
+{
+    const u32 character = n < 2 ? r16u(REGISTERS + 0x28) >> (n * 8) & 255u : r16u(REGISTERS + 0x2A) >> ((n - 2) * 4) & 15u;
+    const u32 format = n < 2 ? character >> 4 & (n ? 3u : 7u) : character >> 1 & 1u, two = character & 1;
+    const u32 pattern = r16u(REGISTERS + 0x30 + (u32)n * 2), size = r16u(REGISTERS + 0x3A) >> (n * 2) & 3u;
+    const u32 pages_x = 1 + (size & 1), pages_y = 1 + (size >> 1), shift = two ? 4 : 3, side = two ? 32 : 64, bytes = pattern & 0x8000 ? 2 : 4;
+    const u32 cell_bytes = format == 0 ? 32 : format == 1 ? 64 : format < 4 ? 128 : 256;
+    u32 which, map, base, e, name, i;
+    int flip_x, flip_y;
+
+    x &= pages_x * 1024 - 1;
+    y &= pages_y * 1024 - 1;
+    which = y / (pages_y * 512) * 2 + x / (pages_x * 512);
+    x &= pages_x * 512 - 1;
+    y &= pages_y * 512 - 1;
+    map = r16u(REGISTERS + 0x40 + (u32)n * 4 + (which & ~1u)) >> ((which & 1) * 8) & 63u;
+    map |= (r16u(REGISTERS + 0x3C) >> (n * 4) & 7u) << 6;
+    base = ((map & ~(pages_x * pages_y - 1)) + y / 512 * pages_x + x / 512) * side * side * bytes;
+    x &= 511;
+    y &= 511;
+    base += ((y >> shift) * side + (x >> shift)) * bytes;
+    e = r16u(0x05E00000u + (base & (VRAM - 1)));
+    if (bytes == 2) {
+        const u32 extra = pattern & 31;
+        flip_x = !(pattern & 0x4000) && (e & 0x400);
+        flip_y = !(pattern & 0x4000) && (e & 0x800);
+        if (!(pattern & 0x4000))
+            name = two ? (e & 0x3FF) << 2 | (extra & 3) | (extra >> 2 & 7) << 12 : (e & 0x3FF) | extra << 10;
+        else
+            name = two ? (e & 0xFFF) << 2 | (extra & 3) | (extra >> 4 & 1) << 14 : (e & 0xFFF) | (extra >> 2 & 7) << 12;
+    } else {
+        name = r16u(0x05E00000u + ((base + 2) & (VRAM - 1))) & 0x7FFF;
+        flip_x = (e & 0x4000) != 0;
+        flip_y = (e & 0x8000) != 0;
+    }
+    base = name * 32;
+    if (two)
+        base += (((y >> 3 & 1) ^ (u32)!!flip_y) * 2 + ((x >> 3 & 1) ^ (u32)!!flip_x)) * cell_bytes;
+    for (i = 0; i < cell_bytes; i += 4)
+        if (r32u(0x05E00000u + ((base + i) & (VRAM - 1))))
+            return 0;
+    return 1;
+}
+
+/* Marks the tiles with panels, a bit for each scroll screen; 0: this picture isn't as it expects, the whole shader is needed everywhere */
+static int panels_where(const View *v)
+{
+    const int on = r16u(REGISTERS + 0x20), which = r16u(REGISTERS + 0xB0) & 3;
+    const float dot_x = (float)width / v->size[0], dot_y = (float)height / v->size[1];
+    const float move_x = v->sides[0] * v->sides[1], move_y = v->sides[2] * v->sides[1];
+    int n, x, y, i, k, s;
+
+    if (stage_number < 0 || settings.smooth_textures == 2 || v->size[0] - 2 * v->sides[0] != 320 || v->size[1] - 2 * v->sides[2] != 224 ||
+        width > TILES_X * TILE || height > TILES_Y * TILE || (r16u(REGISTERS + 0x22) & 31) || r16u(REGISTERS + 0x9A) || !(on & 16) || which == 3 ||
+        (which != 1 && v->turning[0].at[26] == 0) || (which != 0 && (r16u(REGISTERS + 0xB4) >> 8 & 1)))
+        return 0;
+    SDL_zeroa(panel_tiles);
+    for (n = 0; n < 4; n++) {
+        const u32 a = REGISTERS + (n < 2 ? 0x70 + (u32)n * 16 : 0x90 + (u32)(n - 2) * 4);
+        int from_x, from_y;
+        if (!(on >> n & 1) || !(r16u(REGISTERS + 0xF8 + ((u32)n & 2)) >> ((n & 1) * 8) & 7))
+            continue;
+        if (on >> (8 + n) & 1)              /* no dot of it is seen through */
+            return 0;
+        if (n < 2 && ((r16u(REGISTERS + 0x28) >> (n * 8) & 2) || (r16u(a + 8) & 7) != 1 || r16u(a + 10) >> 8 || (r16u(a + 12) & 7) != 1 || r16u(a + 14) >> 8))
+            return 0;                       /* a bitmap, or not in its own size */
+        from_x = r16u(a) & 0x7FF;
+        from_y = r16u(a + (n < 2 ? 4 : 2)) & 0x7FF;
+        for (y = from_y & ~7; y <= from_y + 224; y += 8)
+            for (x = from_x & ~7; x <= from_x + 320; x += 8) {
+                if (cell_empty(n, (u32)x, (u32)y))
+                    continue;
+                for (s = -1; s <= 1; s++) {         /* where can it be on the screen? */
+                    float low_x = 1e9f, low_y = 1e9f, high_x = -1e9f, high_y = -1e9f;
+                    int x0, x1, y0, y1;
+                    for (i = -1; i <= 8; i++)
+                        for (k = -1; k <= 8; k++) {
+                            const float at_x = (float)(x + i - from_x) + 0.5f - (float)s * move_x;
+                            const float at_y = (float)(y + k - from_y) + 0.5f - (float)s * move_y;
+                            float to_x = at_x, to_y = at_y;
+                            if (!panel_place(n, v, &to_x, &to_y) || fabsf(to_x - at_x - (float)s * move_x) > 0.01f || fabsf(to_y - at_y - (float)s * move_y) > 0.01f)
+                                continue;
+                            low_x = SDL_min(low_x, at_x);
+                            low_y = SDL_min(low_y, at_y);
+                            high_x = SDL_max(high_x, at_x);
+                            high_y = SDL_max(high_y, at_y);
+                        }
+                    if (low_x > high_x)
+                        continue;
+                    x0 = SDL_clamp((int)((low_x + v->sides[0] - 1.5f) * dot_x) - 1, 0, width - 1) / TILE;
+                    y0 = SDL_clamp((int)((low_y + v->sides[2] - 1.5f) * dot_y) - 1, 0, height - 1) / TILE;
+                    x1 = SDL_clamp((int)((high_x + v->sides[0] + 1.5f) * dot_x) + 1, 0, width - 1) / TILE;
+                    y1 = SDL_clamp((int)((high_y + v->sides[2] + 1.5f) * dot_y) + 1, 0, height - 1) / TILE;
+                    for (; y0 <= y1; y0++)
+                        for (i = x0; i <= x1; i++)
+                            panel_tiles[y0][i] |= (Uint8)(1 << n);
+                    if (move_x == 0 && move_y == 0)
+                        break;
+                }
+            }
+    }
+    return 1;
+}
+
+/* The tiles with nothing (0), with only one scroll screen (1 to 4) or with more (5), as few rectangles */
+static int panel_rects(int with, SDL_Rect *to)
+{
+    const int across_ = (width + TILE - 1) / TILE, down_ = (height + TILE - 1) / TILE;
+    static const Uint8 kinds[16] = { 0, 1, 2, 5, 3, 5, 5, 5, 4, 5, 5, 5, 5, 5, 5, 5 };
+    static Uint8 left[TILES_Y][TILES_X];
+    int x, y, x1, y1, count = 0;
+
+    for (y = 0; y < down_; y++)
+        for (x = 0; x < across_; x++)
+            left[y][x] = kinds[panel_tiles[y][x]] == with;
+    for (y = 0; y < down_; y++)
+        for (x = 0; x < across_; x = x1) {
+            x1 = x + 1;
+            if (!left[y][x])
+                continue;
+            while (x1 < across_ && left[y][x1])
+                x1++;
+            for (y1 = y + 1; y1 < down_ && !SDL_memcmp(&left[y1][x], &left[y][x], (size_t)(x1 - x)); y1++)
+                SDL_memset(&left[y1][x], 0, (size_t)(x1 - x));
+            if (count == MOST_RECTS)
+                return -1;
+            to[count++] = (SDL_Rect){ x * TILE, y * TILE, SDL_min(x1 * TILE, width) - x * TILE, SDL_min(y1 * TILE, height) - y * TILE };
+        }
+    return count;
+}
+
+/* The picture tile by tile, each kind with the shortest shader that can draw it; 0: nothing is drawn yet, the whole one has to */
+static int draw_tiles(SDL_GPUCommandBuffer *commands, SDL_GPURenderPass *pass, const View *v, int more)
+{
+    static SDL_Rect rects[6][MOST_RECTS];
+    View one = *v;
+    int with, i, counts[6];
+
+    if (!panels_where(v))
+        return 0;
+    for (with = 0; with < 6; with++)
+        if ((counts[with] = panel_rects(with, rects[with])) < 0)
+            return 0;
+    for (with = 5; with >= 0; with--) {     /* the whole one is bound already */
+        if (with < 5 && counts[with]) {
+            SDL_BindGPUGraphicsPipeline(pass, with ? screen_one[more] : screen_bare[more]);
+            one.options[0] = (Uint32)SDL_max(with - 1, 0);
+            SDL_PushGPUFragmentUniformData(commands, 0, &one, sizeof one);
+        }
+        for (i = 0; i < counts[with]; i++) {
+            SDL_SetGPUScissor(pass, &rects[with][i]);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+    }
+    return 1;
+}
 #endif
 
 static void draw_all(SDL_GPUCommandBuffer *commands)
@@ -1573,7 +1777,10 @@ static void draw_all(SDL_GPUCommandBuffer *commands)
     }
     SDL_BindGPUFragmentSamplers(pass, 0, from, kept ? 8 : 2);
     bind_memory(pass, kept ? 8 : 2);
-    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+#if PHONE
+    if (kept || !have.tiles || !draw_tiles(commands, pass, &frame, more != 0))
+#endif
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
 #if PHONE
     phone_time(gpu, commands, PART_SCREEN);
