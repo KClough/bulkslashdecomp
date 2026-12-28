@@ -157,6 +157,7 @@ static const Line lines[] = {
     { CHEATS, "Infinite weapons", "weapon_stays", "A weapon you find never runs out", &settings.weapon_stays, 0, 1, off_on },
     { CHEATS, "Weapon", "weapon", "The robot always has this one, and it never runs out", &settings.weapon, 0, 3, weapons },
     { CHEATS, "Strong shots", "strong_shots", "Yours do four times the damage", &settings.strong_shots, 0, 1, off_on },
+    { CHEATS, "All stages", "all_stages", "The stage menu goes on to all that aren't cleared", &settings.all_stages, 0, 1, off_on },
     { NOWHERE, "", "window_width", "", &settings.window_width, 0, 16384, NULL },
     { NOWHERE, "", "window_height", "", &settings.window_height, 0, 16384, NULL },
 };
@@ -563,6 +564,7 @@ static void preset(const Settings *s)
     settings.weapon_stays = was.weapon_stays;
     settings.weapon = was.weapon;
     settings.strong_shots = was.strong_shots;
+    settings.all_stages = was.all_stages;
     settings.full_screen = was.full_screen;
     settings.full_speed = was.full_speed;
     settings.show_fps = was.show_fps;

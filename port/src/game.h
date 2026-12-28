@@ -49,6 +49,9 @@ int wide_extra(void);
 int tall_extra(void);
 int world_extra(void);
 int world_extra_down(void);
+int stage_group(void);                              /* cheats.c */
+int other_group(int way);
+int menu_again(void);
 void before_map(void);
 u32 draw_wide_map(void);
 

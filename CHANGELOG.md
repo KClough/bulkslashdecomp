@@ -1,6 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.1] - 2026-12-28
+
+### Added
+- Cheat: All stages. The stage select goes on to every stage that isn't cleared.
 
 ### Fixed
 - The arrow to the next target often pointed the wrong way. Thanks to KClough.

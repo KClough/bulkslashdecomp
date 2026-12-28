@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(bulkslash VERSION 1.0.0 LANGUAGES C)
+project(bulkslash VERSION 1.0.1 LANGUAGES C)
 if(ANDROID)
     enable_language(CXX)
 endif()
