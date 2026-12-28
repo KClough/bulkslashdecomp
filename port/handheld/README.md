@@ -3,6 +3,8 @@
 A build with OpenGL ES 3 for handhelds whose GPU is too slow for the port's own renderer, made for the RG DS Plus (RK3566, Mali-G52,
 two screens of 1024x768) with BananaOS. As everywhere: bring your own disc. No game data is in here.
 
+This build is maintained by [KClough](https://github.com/KClough). Please report problems with it [on their fork](https://github.com/KClough/bulkslashdecomp/issues), not to the main project.
+
 - `port/src/gles/render.c`: the picture. The same shapes and layers as `port/src/render.c`, but without its effects.
 - `port/src/gles/bottom.c`: the second screen, driven beside SDL's KMSDRM.
 - `port/src/gles/handheld.c`: which display the game is on, its refresh, and the BACK button (settings).
