@@ -53,6 +53,9 @@ cmake --build build/port --config Release
 CMake uses an installed SDL3, or fetches 3.2.20. For Windows it is built on Linux (or WSL) with MinGW: add
 `-DCMAKE_TOOLCHAIN_FILE=port/mingw.cmake` to the first `cmake`.
 
+For a Linux handheld with a mobile graphics chip (Adreno, Mali) add `-DMOBILE_GPU=ON`: it draws with the lean shaders of the
+Android version, and Auto resolution may go below the display's.
+
 ## Releases
 ```
 python3 port/tools/package.py windows linux android

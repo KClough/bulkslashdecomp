@@ -36,6 +36,10 @@ if(NOT GAME)
 endif()
 file(GLOB OURS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 
+option(MOBILE_GPU "Linux handhelds with a mobile graphics chip: the lean shaders that the Android version has" OFF)
+if(MOBILE_GPU)
+    add_compile_definitions(MOBILE_GPU)
+endif()
 option(PILOT "Plays stages by itself, for tests: first run  python port/tests/pilot_addresses.py" OFF)
 if(PILOT)
     list(APPEND OURS ${CMAKE_CURRENT_SOURCE_DIR}/tests/pilot.c)
@@ -53,6 +57,9 @@ if(ANDROID)
     target_link_options(bulkslash PRIVATE -Wl,--strip-debug)        # the names of the routines stay, for reports of crashes
 else()
     add_executable(bulkslash ${OURS} ${GAME})
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND NOT MSVC)     # as for Android
+        target_compile_options(bulkslash PRIVATE -fsigned-char -ffp-contract=off)
+    endif()
 endif()
 if(NOT MSVC)
     # Save states (src/state.c) hold the game's C stack: nothing in it may differ from one start to the next but where the program is

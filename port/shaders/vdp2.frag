@@ -8,6 +8,7 @@
 #include "saturn.glsl"
 /* LEAN: for phones. Nothing is written twice, because some drivers copy every called function and never finish. No "Drawn".
  * ANEW: LEAN with "Drawn". SKY: only the sky, all around.
+ * BARE: LEAN for where no scroll screen has a dot, ONE: where only the one options.x names has: render.c looks where (panels_where).
  * DOTS and KEPT: ANEW in two steps. DOTS writes the layers' dots, edges.frag finds the edges, KEPT draws with both. */
 /* VDP2: the scroll screens, the turning screen, and VDP1's picture among them by priority */
 layout(location = 0) in vec2 at;
@@ -22,7 +23,7 @@ layout(set = 2, binding = 0) uniform sampler2D sprite_color;
 layout(set = 2, binding = 1) uniform sampler2D sprite_kind;
 layout(set = 3, binding = 0) uniform Frame {
     vec4 size;                              /* of the picture in VDP2's dots */
-    uvec4 options;                          /* y: smooth textures, z: calm ground, w: the stage from 1 on */
+    uvec4 options;                          /* x: in ONE its scroll screen, y: smooth textures, z: calm ground, w: the stage from 1 on */
     vec4 sides;                             /* dots more at each side, how far the panels are there, 0 to 1; dots more above and below; glow */
     vec4 world;                             /* the field of view: a dot of the world for so many of the picture; its middle
                                              * w 1: only the sky is drawn, all around: y: the dot in the middle, z: at the horizon */
@@ -340,6 +341,7 @@ void scroll_screen(uint n, vec2 screen)
         character = reg(0x28u) >> (n * 8u) & 255u;
         format = character >> 4 & (n == 0u ? 7u : 3u);
         vec2 q = vec2(p.x * step.x, p.y * step.y) + scroll;
+#ifndef ONE
         if ((lines & 14u) != 0u) {          /* for each line its own scroll, height and width */
             uint every = 1u << (lines >> 4 & 3u), words = ((lines >> 1 & 1u) + (lines >> 2 & 1u) + (lines >> 3 & 1u));
             uint t = ((reg(0xA0u + n * 4u) & 7u) << 16 | reg(0xA2u + n * 4u)) << 1;
@@ -363,6 +365,7 @@ void scroll_screen(uint n, vec2 screen)
             t += (uint(p.x) >> 3) * (both ? 8u : 4u) + (both ? n * 4u : 0u);
             q.y += signed_fixed(vdp2_16(t) & 0x7FFu, vdp2_16(t + 2u), 11u);
         }
+#endif
         p = q;
     } else {
         uint a = 0x90u + (n - 2u) * 4u;
@@ -505,7 +508,6 @@ vec2 turned(uint number, vec2 p, out bool gone)
         gone = below <= 0.0;
         return vec2(dot(vec3(T(0u), T(1u), T(2u)), at), dot(vec3(T(3u), T(4u), T(5u)), at)) / max(below, 1e-6);
     }
-#ifndef KEPT                                /* the sky has none */
     if ((coefficients & 1u) != 0u) {
         bool words = (coefficients & 2u) != 0u, in_colors = (reg(0x0Eu) & 0x8000u) != 0u;
         uint base = (reg(0xB6u) >> (number * 8u) & 7u) * (words ? 0x20000u : 0x40000u);
@@ -533,7 +535,6 @@ vec2 turned(uint number, vec2 p, out bool gone)
         else if (what == 2u) ky = v;
         else xp = v * 256.0;
     }
-#endif
     return vec2(kx * (xs + step_x * p.x) + xp, ky * (ys + step_y * p.x) + yp);
 }
 
@@ -884,11 +885,20 @@ void main()
     bool shade = false;
     uint shade_from = 0u;
     turning_screen(screen, seen);
+#ifdef ONE
+    {
+        uint n = options.x;
+        vec2 panels = screen;
+        if (panel_place(n, panels))
+            scroll_screen(n, panels);
+    }
+#elif !defined(BARE)
     for (uint n = 0u; n < 4u; n++) {
         vec2 panels = screen;
         if (panel_place(n, panels))
             scroll_screen(n, panels);
     }
+#endif
 
     float cover = texture(sprite_kind, at).a;
     if (cover > 0.0 && !hidden(reg(0xD4u) >> 8, screen)) {
