@@ -1,0 +1,68 @@
+# Signs the Android app. The build itself needs a disc, so it can't run here: port/tools/package.py android-unsigned
+# makes the .apk, it is put in a draft release, and this signs it there. Started by hand only.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+name: Sign Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 1.0.0"
+        required: true
+      sha256:
+        description: "SHA-256 of the unsigned .apk"
+        required: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash             # stops when any part of a pipe fails
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      SHA256: ${{ inputs.sha256 }}
+    steps:
+      - name: Get the unsigned app
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version"; exit 1; }
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Not a SHA-256"; exit 1; }
+          gh release download "v$VERSION" --pattern "BulkSlash-v$VERSION-android-unsigned.apk" --output unsigned.apk
+          echo "$SHA256  unsigned.apk" | sha256sum --check
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "$tools/aapt2" dump badging unsigned.apk | grep -F "package: name='io.github.wootbeer.bulkslash' " | grep -F "versionName='$VERSION'"
+          echo "$tools" >> "$GITHUB_PATH"
+
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "A secret is missing: $name"; exit 1; }
+          done
+          key="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf %s "$KEYSTORE" | base64 --decode > "$key")
+          app="BulkSlash-v$VERSION-android.apk"
+          zipalign -P 16 -f 4 unsigned.apk aligned.apk
+          apksigner sign --ks "$key" --ks-pass env:STORE_PASSWORD --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "$app" aligned.apk
+          apksigner verify --verbose --print-certs "$app" | grep -v "DN:"
+
+      - name: Put it in the release
+        run: |
+          app="BulkSlash-v$VERSION-android.apk"
+          sha256sum "$app" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release upload "v$VERSION" "$app" --clobber
+          gh release delete-asset "v$VERSION" "BulkSlash-v$VERSION-android-unsigned.apk" --yes

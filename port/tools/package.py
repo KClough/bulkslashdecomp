@@ -1,6 +1,6 @@
 """Makes what players download: build/release/BulkSlash-vN-windows-x64.zip and BulkSlash-vN-linux-x86_64.tar.gz
 
-    python3 port/tools/package.py [windows] [linux] [android] [android-sources]
+    python3 port/tools/package.py [windows] [linux] [android] [android-unsigned] [android-sources]
 
 Runs on Linux, after port/tools/translate.py. Windows: with MinGW (apt install gcc-mingw-w64-x86-64-posix). Linux and the
 Steam Deck: in Docker, in the Steam Runtime 3 of Valve, so that it starts on systems from 2020 on. Checks that
@@ -8,7 +8,7 @@ neither program needs a library that a player may not have. The version is the o
 
 Android, on any system: needs git, and Android's SDK (ANDROID_HOME) with its NDK. It makes BulkSlash-vN-android.apk if
 port/android/keystore.properties names a key to sign it with, else BulkSlash-vN-android-test.apk, which is another app to
-the phone. android-sources only gets SDL and libadrenotools, for Android Studio (open port/android there).
+the phone. android-unsigned makes the release for .github/workflows/sign-android.yml. android-sources only gets SDL and libadrenotools, for Android Studio (open port/android there).
 """
 import hashlib
 import os
@@ -132,17 +132,19 @@ def android_sources():
         run("git", "-C", tools, "submodule", "update", "--init", "--recursive")
 
 
-def android(version):
+def android(version, unsigned=False):
     android_sources()
     project = os.path.join(ROOT, "port", "android")
     signed = os.path.exists(os.path.join(project, "keystore.properties"))
-    kind = "release" if signed else "debug"
+    if unsigned and signed:
+        sys.exit("error: with keystore.properties the .apk is signed here: use android")
+    kind, name = ("release", "") if signed else ("release", "-unsigned") if unsigned else ("debug", "-test")
     gradle = os.environ.get("GRADLE") or os.path.join(project, "gradlew.bat" if os.name == "nt" else "gradlew")
     for old in ("outputs", "intermediates/incremental"):        # an .apk that is written over keeps holes
         shutil.rmtree(os.path.join(project, "app", "build", old), ignore_errors=True)
-    run(gradle, "-p", project, "assembleRelease" if signed else "assembleDebug")
-    made = os.path.join(OUT, f"BulkSlash-v{version}-android{'' if signed else '-test'}.apk")
-    shutil.copy(os.path.join(project, "app", "build", "outputs", "apk", kind, f"app-{kind}.apk"), made)
+    run(gradle, "-p", project, "assemble" + kind.capitalize())
+    made = os.path.join(OUT, f"BulkSlash-v{version}-android{name}.apk")
+    shutil.copy(os.path.join(project, "app", "build", "outputs", "apk", kind, f"app-{kind}{name if unsigned else ''}.apk"), made)
     say(made)
 
 
@@ -159,7 +161,7 @@ def main():
     for system in wanted:
         print(system)
         if system.startswith("android"):
-            android(version) if system == "android" else android_sources()
+            android_sources() if system == "android-sources" else android(version, system == "android-unsigned")
             continue
         program = {"windows": windows, "linux": linux}[system]()
         with open(os.path.join(ROOT, "port", "README.txt")) as f:
@@ -173,6 +175,7 @@ def main():
         shutil.copy(os.path.join(OUT, SDL, "LICENSE.txt"), os.path.join(folder, "SDL3-LICENSE.txt"))
         shutil.copy(program, os.path.join(folder, "bulkslash.exe" if system == "windows" else "bulkslash"))
         if system == "windows":
+            shutil.copy(os.path.join(ROOT, "port", "licenses", "winpthreads.txt"), os.path.join(folder, "winpthreads-LICENSE.txt"))
             made = os.path.join(OUT, f"BulkSlash-v{version}-windows-x64.zip")
             with zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as z:
                 for name in sorted(os.listdir(folder)):

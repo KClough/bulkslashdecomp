@@ -15,6 +15,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(NOT MSVC)            # no folders of the one who builds it in the program
     add_compile_options(-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/..=.)
+    if(FETCHCONTENT_SOURCE_DIR_SDL3)
+        add_compile_options(-ffile-prefix-map=${FETCHCONTENT_SOURCE_DIR_SDL3}=SDL)
+    endif()
 endif()
 
 find_package(SDL3 CONFIG QUIET)
