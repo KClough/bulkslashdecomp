@@ -8,8 +8,8 @@
 #include "state.h"
 
 const Settings as_on_the_saturn = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
-                          .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
+const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = MOBILE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+                          .glow = 1, .explosion_light = 1, .corners = !MOBILE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 Settings settings;
 
@@ -101,7 +101,7 @@ static const Line lines[] = {
 #if PHONE
     { NOWHERE, "GPU at full speed", "full_speed", "", &settings.full_speed, 0, 1, off_on },
 #endif
-    { SCREEN, "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
+    { SCREEN, "Auto resolution", "auto_resolution", MOBILE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
     { SCREEN, "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
     { SCREEN, "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", "How far away buildings show", &settings.far_view, 0, 2, views },
