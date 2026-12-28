@@ -1163,6 +1163,10 @@ class Generator:
 REWRITTEN = {'set_buttons', 'part_pad_cursor', 'draw_pad_menu', 'pad_menu_step'}
 # And in these only a number: the buttons that show the map, X, Y and Z (112), can be others.
 RADAR_BUTTONS = {'player_face_boss': 2, 'map_task': 2}
+STAGE_MENU = {'init_stage_menu': [('r16u(0x060234F0u) / 3', 'stage_group()')],
+              'stage_menu_step': [('(40960 != (pad_ & 40960))', '((40960 != (pad_ & 40960)) && !other_group(1))'),
+                                  ('(20480 != (pad_ & 20480))', '((20480 != (pad_ & 20480)) && !other_group(-1))')],
+              'stage_menu': [('if ((r16s(0x0603C564u) < 0))\n', 'if (menu_again())\n            continue;\n        if ((r16s(0x0603C564u) < 0))\n')]}
 
 
 def for_english(name, count, text):
@@ -1181,6 +1185,11 @@ def for_english(name, count, text):
         text, n = re.subn(r'< 192\)(.*)< 160\)', r'< 192 + world_extra() * 4)\1< 160 + world_extra_down() * 4)', text)
         if n != 1:
             raise SystemExit('draw_sparks: the sides')
+    if name in STAGE_MENU:                  # the cheat "All stages"
+        for old, new in STAGE_MENU[name]:
+            if text.count(old) != 1:
+                raise SystemExit(f'{name}: {old}')
+            text = text.replace(old, new)
     if name == 'map_task':
         text, n = re.subn(r'\n( *)w32s\((0x[0-9A-F]+u), \(u32\)0\);\n( *)\}\n( *)else', r'\n\1w32s(\2, (u32)english);\n\3}\n\4else', text)
         if n != 1:

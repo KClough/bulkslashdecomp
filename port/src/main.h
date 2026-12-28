@@ -47,7 +47,7 @@ typedef struct {
     int swap_sticks;                /* 0 to 2: never, as the plane, always: each does what the other did */
     int invert_left, invert_right;  /* the same: up is down */
     int mouse, mouse_speed, invert_mouse;           /* it steers; 1 to 10 */
-    int energy_stays, time_stays, weapon_stays, strong_shots;   /* cheats.c */
+    int energy_stays, time_stays, weapon_stays, strong_shots, all_stages;   /* cheats.c */
     int weapon;                     /* 0: what the player finds; 1 to 3 */
     int performance_log;            /* perf.c */
     int window_width, window_height;                /* 0: not set yet */
@@ -73,7 +73,7 @@ int menu_shows_touch(void);         /* 1: the controls on the screen are to be s
 int menu_restarts(void);            /* 1, once: the player wants the game to start again */
 int menu_quits(void);               /* the same: to leave it */
 void menu_open(int by_finger);
-void menu_again(void);              /* after a save state was made, or one couldn't be loaded: says so */
+void menu_after_state(void);              /* after a save state was made, or one couldn't be loaded: says so */
 void menu_place(float x, float y, float size);      /* where its picture is in the window, and how large a dot of it */
 SDL_Surface *menu_picture(void);    /* 320 by 240 */
 SDL_Surface *menu_fps(int count);  /* the same, clear but for the number */

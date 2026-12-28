@@ -549,7 +549,7 @@ void frame_shown(int blanks)
 #ifdef PILOT
         printf("state: %s\n", state_said());
 #endif
-        menu_again();
+        menu_after_state();
     }
     frame_goes_on(blanks);
 }

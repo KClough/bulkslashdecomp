@@ -1,5 +1,7 @@
 /* Cheats: after each frame of a stage some of the game's own variables are set. The game's demos stay as they are. */
 #include "main.h"
+#include "game.h"
+#include "../gen/main.h"
 #include "state.h"
 #include "../gen/addresses.h"
 
@@ -32,6 +34,66 @@ static void strong_shots(void)
             w16s(s + DAMAGE, made[i].damage);
         }
     }
+}
+
+/* The game's menu has stages 1 to 3 first, then 4 to 6, then 7. With "All stages" left and right go on into the other groups:
+ * the menu closes and comes again with that group */
+enum { SELECT_RESULT = 0x0603C564, ANOTHER_GROUP = 2, STAGES = 7 };
+
+static int left_in(int group)
+{
+    int i;
+
+    for (i = group * 3; i < STAGES && i < group * 3 + 3; i++)
+        if (!r8u(A_stage_cleared + (u32)i))
+            return 1;
+    return 0;
+}
+
+/* Which group the menu shows. Without the cheat it is always the game's own: how many are cleared / 3 */
+int stage_group(void)
+{
+    const int now = SDL_clamp(r16s(A_stage), 0, STAGES - 1) / 3, next = SDL_min(r16u(A_stages_cleared) / 3, 2);
+    int i;
+
+    if (left_in(now))
+        return now;
+    if (left_in(next))
+        return next;
+    for (i = 0; i < 2 && !left_in(i); i++)
+        ;
+    return i;
+}
+
+/* way: 1 or -1. 1: the next stage is in another group, and the menu goes there */
+int other_group(int way)
+{
+    const int stage = r16s(A_stage);
+    int to = stage;
+
+    if (!settings.all_stages)
+        return 0;
+    if (r16s(SELECT_RESULT) == ANOTHER_GROUP)
+        return 1;
+    do
+        to = (to + way + STAGES) % STAGES;
+    while (to != stage && r8u(A_stage_cleared + (u32)to));
+    if (to / 3 == stage / 3)
+        return 0;
+    w16s(A_stage, to);
+    w16s(SELECT_RESULT, ANOTHER_GROUP);
+    effect_asked(0, 0);
+    main_sound_play(0);
+    return 1;
+}
+
+/* The menu closed. 1: only to come again */
+int menu_again(void)
+{
+    if (r16s(SELECT_RESULT) != ANOTHER_GROUP)
+        return 0;
+    w16s(SELECT_RESULT, -1);
+    return 1;
 }
 
 void cheats_frame(void)
