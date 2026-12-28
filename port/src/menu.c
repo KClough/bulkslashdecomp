@@ -66,7 +66,7 @@ static const char *const link_helps[] = {
 #if PHONE
     "Graphics driver, another disc", "Buttons on the screen: size, place, steering",
 #endif
-    "Who made it",
+    "",
 };
 typedef struct {
     int page;
