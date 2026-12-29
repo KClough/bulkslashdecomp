@@ -1052,6 +1052,19 @@ int main(int count, char **args)
     if (!render_init(window, wide, high))
         fail("The window can't be drawn to: %s", SDL_GetError());
     log_line("shaders ready");
+#ifdef RENDERER_GLES
+    if (window && !hurry) {                     /* all of it before the first sound: reading beside the game takes the time that this needs */
+        disc_read_ahead();
+        render_loading(0);
+        render_prepare();
+        while (disc_ahead() < 1) {
+            render_loading(disc_ahead());
+            events();
+        }
+        render_loading(1);
+        log_line("all is read");
+    }
+#endif
     if (!no_window && !sound_open())
         fprintf(stderr, "bulkslash: no sound: %s\n", SDL_GetError());
     memory_init();

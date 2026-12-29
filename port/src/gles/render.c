@@ -1962,7 +1962,7 @@ int render_start(void) { return 1; }
 int render_init(SDL_Window *w, int without_x, int without_y)
 {
     static const int usual_shapes[] = { 0, 4, 5, 6, 32, 36, 38, 64, 68, 70 };
-    static const int usual_grounds[] = { 5392, 9488 };
+    static const int usual_grounds[] = { 1, 4112, 5392, 8272, 9296, 9488 };
     int i;
 
     window = w;
@@ -2043,6 +2043,97 @@ int render_init(SDL_Window *w, int without_x, int without_y)
     glEnableVertexAttribArray(0);
     bottom_begin(window);
     return 1;
+}
+
+static SDL_Rect picture_in(int w, int h);
+
+void render_loading(float done)
+{
+    int w, h, size;
+
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    size = SDL_min(w / 4, h / 3);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glClearColor(8 / 255.0f, 16 / 255.0f, 48 / 255.0f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    send_menu(menu_loading(done));
+    glViewport((w - size * 4) / 2, (h - size * 3) / 2, size * 4, size * 3);
+    glBindVertexArray(nothing_array);
+    glUseProgram(panel_with);
+    use(2, menu_texture);
+    wide_triangle();
+    SDL_GL_SwapWindow(window);
+}
+
+/* One dot with each shader, as it is used: with and without mixing, in the frames where it draws */
+void render_prepare(void)
+{
+    const GLuint others[] = { sprites_with.p, over_with.p, blocks_with, panel_with }, below[] = { lower_with.p, sky_with.p, radar_with.p, panel_with };
+    const float nothing[8] = { 0 };
+    const Vertex none[4] = { 0 };
+    int i, k, w, h;
+
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    set_size(picture_in(w, h).w, picture_in(w, h).h);
+    glBindVertexArray(shapes_array);
+    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof none, none, GL_STREAM_DRAW);
+    need_quads(1);
+    glBindVertexArray(blocks_array);
+    glBindBuffer(GL_ARRAY_BUFFER, blocks_buffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof nothing, nothing, GL_STREAM_DRAW);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 1, 1);
+    use(0, shape_words);
+    use(1, color_texture);
+    use(2, shapes_texture);
+    use(3, shapes_texture);
+    glBindFramebuffer(GL_FRAMEBUFFER, shapes_frame);
+    glViewport(0, 0, width, height);
+    glBindVertexArray(shapes_array);
+    glEnable(GL_STENCIL_TEST);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glBlendColor(0.5f, 0.5f, 0.5f, 0.5f);
+    use(2, menu_texture);
+    for (i = 0; i < shape_count; i++) {
+        glUseProgram(shapes[i].p);
+        for (k = 0; k < 3; k++) {               /* PLAIN, SHADOW, HALF: as in draw_batches() */
+            k ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
+            if (k == 1)
+                glBlendFuncSeparate(GL_ZERO, GL_CONSTANT_COLOR, GL_ZERO, GL_ONE);
+            else
+                glBlendFuncSeparate(GL_CONSTANT_COLOR, GL_CONSTANT_COLOR, GL_ONE, GL_ZERO);
+            glStencilFunc(k ? GL_EQUAL : GL_ALWAYS, 1, 255);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, NULL);
+        }
+    }
+    glDisable(GL_STENCIL_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBindVertexArray(nothing_array);
+    for (i = 0; i < ground_count; i++) {
+        glUseProgram(grounds[i].p);
+        wide_triangle();
+    }
+    glBindVertexArray(blocks_array);
+    for (i = 0; i < (int)SDL_arraysize(others); i++) {
+        glUseProgram(others[i]);
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, NULL);
+    }
+    if (bottom_there()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, bottom_frame(&w, &h));
+        for (k = 0; k < 2; k++) {
+            k ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
+            for (i = 0; i < (int)SDL_arraysize(below); i++) {
+                glUseProgram(below[i]);
+                glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, NULL);
+            }
+        }
+    }
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glFinish();
 }
 
 static void send_film(void)

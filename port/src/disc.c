@@ -91,30 +91,40 @@ static int add_image(const char *path)
  * files after the start, but not films and music: 60 MB */
 static void *whole[SDL_arraysize(disc_files)];
 static SDL_Thread *reader;
-static SDL_AtomicInt reader_stops;
+static SDL_AtomicInt reader_stops, sectors_done;
+static int sectors_wanted;
 
 static u32 sectors_of(const DiscFile *f) { return (f->size + DATA - 1) / DATA; }
+
+static int is_kept(const DiscFile *f) { return f->size && !strstr(f->name, ".CPK") && !strstr(f->name, ".SD2"); }
 
 static int SDLCALL read_all(void *data)
 {
     int i;
 
     (void)data;
+#ifndef RENDERER_GLES                       /* there the game waits for it */
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+#endif
     for (i = 0; i < disc_file_count; i++) {
         const DiscFile *f = &disc_files[i];
         const u32 count = sectors_of(f);
         u8 *all;
         u32 k;
-        if (!count || strstr(f->name, ".CPK") || strstr(f->name, ".SD2") || !(all = malloc((size_t)count * DATA)))
+        if (!is_kept(f))
+            continue;
+        SDL_AddAtomicInt(&sectors_done, (int)count);
+        if (!(all = malloc((size_t)count * DATA)))
             continue;
         for (k = 0; k < count && read_at(f->first + k, skip, DATA, all + k * DATA); k++) {
             if (SDL_GetAtomicInt(&reader_stops)) {
                 free(all);
                 return 0;
             }
+#ifndef RENDERER_GLES
             if (k % 16 == 15)
                 SDL_DelayNS(200000);        /* the game and the music may read too */
+#endif
         }
         if (k == count)
             SDL_SetAtomicPointer(&whole[i], all);
@@ -126,8 +136,22 @@ static int SDLCALL read_all(void *data)
 
 void disc_read_ahead(void)
 {
-    if (!reader && SDL_GetNumLogicalCPUCores() > 2)
-        reader = SDL_CreateThread(read_all, "disc", NULL);
+    int i;
+
+    if (reader || SDL_GetNumLogicalCPUCores() <= 2)
+        return;
+    for (i = 0; i < disc_file_count; i++)
+        if (is_kept(&disc_files[i]))
+            sectors_wanted += (int)sectors_of(&disc_files[i]);
+    reader = SDL_CreateThread(read_all, "disc", NULL);
+}
+
+/* How much of that is done, 0 to 1 */
+float disc_ahead(void)
+{
+    if (!reader || SDL_GetThreadState(reader) == SDL_THREAD_COMPLETE)
+        return 1;
+    return SDL_min((float)SDL_GetAtomicInt(&sectors_done) / (float)SDL_max(sectors_wanted, 1), 0.99f);
 }
 
 void disc_close(void)

@@ -34,6 +34,9 @@ disc image (`.chd`).
 
 - `BULKSLASH_DISPLAY`: the display with the game (`DSI-2`)
 - `BULKSLASH_BOTTOM`: the display with the radar and the rest (`DSI-1`)
+- `BULKSLASH_ACCENT`: the color of the loading screen, `#rrggbb`
+
+Each start takes 3 to 8 seconds: the disc is read, and each shader drawn once, before the title. Beside the game, that held up its sound.
 
 ## Speed
 Measured on the RG DS Plus with both screens, about 70 seconds of each stage played by the test pilot: 30 pictures a second in all seven stages,
