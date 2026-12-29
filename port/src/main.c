@@ -2,6 +2,9 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include "main.h"
+#ifdef RENDERER_GLES
+#include "gles/handheld.h"
+#endif
 #include "phone.h"
 #include "input.h"
 #include "touch.h"
@@ -32,6 +35,7 @@ static const char *script;                  /* FRAME:BUTTONS,... presses them fo
 extern int pilot_stage, pilot_hit, pilot_every;
 extern const char *pilot_folder;
 static int halves_from;                     /* --halves N: all pictures of smooth motion from that frame on */
+static int bench;                           /* --bench N: draws each frame of the stage, waits for the card, says every N how long that took */
 static int hash_every, say_pictures, restart_at = -1;   /* --restart-at N: once, and the frames are counted from 0 again */
 static const char *states_script;           /* --states s1000:0,l1400:1,... saves and loads at those frames, one after the other */
 int say_rumble;
@@ -225,11 +229,26 @@ void events(void)
 
 /* ---- frames ---- */
 
-/* When the next frame is due, after so many blanks: 59.94 a second */
+/* When the next frame is due, after so many blanks: 59.94 a second. On a handheld as many as its panel shows, 60, and a frame
+ * begins just after the panel began with a picture: then each is seen for as long */
 static Uint64 due(int blanks)
 {
     const Uint64 now = SDL_GetTicksNS();
+#ifdef RENDERER_GLES
+    enum { BLANK = 1000000000 / 60, AFTER = 1500000, AT_ONCE = 250000 };
+    Uint64 ago;
 
+    if (window && !hurry && panel_blank(&ago)) {
+        Sint64 off;
+        next_frame += (Uint64)blanks * BLANK;
+        off = ((Sint64)(next_frame - (now - ago)) - AFTER) % BLANK;     /* how much later than wanted */
+        if (off > BLANK / 2)
+            off -= BLANK;
+        else if (off < -BLANK / 2)
+            off += BLANK;
+        next_frame = (Uint64)((Sint64)next_frame - SDL_clamp(off, -AT_ONCE, AT_ONCE));
+    } else
+#endif
     next_frame += (Uint64)blanks * 1001000000ull / 60;
     if (next_frame + 250000000ull < now)                    /* far behind: don't rush after it */
         next_frame = now;
@@ -494,6 +513,22 @@ static void frame_goes_on(int blanks)
             render_save(path);
         }
     }
+    if (bench && stage_number >= 0) {
+        static double sum, most;
+        static int count;
+        const Uint64 from = SDL_GetTicksNS();
+        double ms;
+        render_frame(1);
+        render_save(NULL);
+        ms = (double)(SDL_GetTicksNS() - from) / 1e6;
+        sum += ms;
+        most = SDL_max(most, ms);
+        if (++count == bench) {
+            printf("bench frame %d stage %d: %.2f ms on average, %.2f at most, %d polygons\n", shown, stage_number + 1, sum / count, most, quad_count);
+            fflush(stdout);
+            sum = most = count = 0;
+        }
+    }
     if (pilot_frame()) {
         char path[1024];
         SDL_snprintf(path, sizeof path, "%s/%06d.bmp", pilot_folder, shown);
@@ -507,6 +542,14 @@ static void frame_goes_on(int blanks)
         for (a = 0x06022000u; a < 0x06094000u; a += 4)
             h = (h ^ r32u(a)) * 16777619u;
         printf("hash %d %08X\n", shown, (unsigned)h);
+    }
+#endif
+#ifdef PILOT
+    if (SDL_getenv("PILOT_NAVIGATOR") && stage_number >= 0 && r16s(A_navigator) < 0)     /* with her comes the arrow to the target */
+        w16s(A_navigator, 0);
+    if (SDL_getenv("PILOT_WEAPON") && stage_number >= 0) {      /* its name and its bar */
+        w16u(stage_place(PLAYER) + 0x9A, (u32)SDL_atoi(SDL_getenv("PILOT_WEAPON")));
+        w16u(stage_place(PLAYER) + 0xA0, 500);
     }
 #endif
 #ifdef PILOT
@@ -930,6 +973,8 @@ int main(int count, char **args)
             restart_at = SDL_atoi(next), i++;
         else if (!strcmp(a, "--states"))
             states_script = next, i++;
+        else if (!strcmp(a, "--bench"))
+            bench = SDL_max(SDL_atoi(next), 1), i++;
         else if (!strcmp(a, "--hash"))
             hash_every = SDL_atoi(next), i++;
         else if (!strcmp(a, "--pilot-folder"))
@@ -990,8 +1035,12 @@ int main(int count, char **args)
     if (!no_window) {
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");       /* touch.c and the menu take the fingers themselves */
         SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#ifdef RENDERER_GLES
+        window = window_on_display(wide, high);
+#else
         window = SDL_CreateWindow("Bulk Slash   F1: settings", wide, high, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                   (PHONE ? SDL_WINDOW_FULLSCREEN : 0));
+#endif
         SDL_SetWindowMinimumSize(window, 160, 120);
         if (!window)
             fail("No window: %s", SDL_GetError());
@@ -1010,6 +1059,10 @@ int main(int count, char **args)
     disc_read_ahead();
     log_line("the %s game starts", english ? "English" : "Japanese");
     starting = 0;
+#ifdef RENDERER_GLES
+    if (window)
+        back_begin();
+#endif
     touch_begin(window);
     while (state_run(start_game) == LEFT_RESTART)
         ;

@@ -4,6 +4,14 @@
  * freely. The driver still gets the game's commands, so the game notices nothing. */
 #include <math.h>
 #include <stdlib.h>
+#ifdef RENDERER_GLES
+#include <signal.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include "main.h"
 #include "input.h"
 #include "scsp.h"
@@ -57,6 +65,28 @@ static void run_silently(int samples)
 
 static u32 commands_of(u32 ram) { return ram + r32u(ram + 0x404); }
 
+#ifdef RENDERER_GLES
+/* On a handheld the frames have no time for this. A process of its own makes them, on another core and with a copy of the
+ * memory, and only what it makes is shared. Until it is done the game's two channels are heard */
+typedef struct {
+    int done, counts[EFFECTS];
+    u32 sum;
+    s16 samples[EFFECTS][SECONDS * SCSP_RATE * 2];
+} Made;
+static Made *made;
+static pid_t maker;
+static Uint64 maker_from;
+
+static void end_maker(void)
+{
+    if (maker > 0) {
+        kill(maker, SIGKILL);
+        waitpid(maker, NULL, 0);
+    }
+    maker = 0;
+}
+#endif
+
 /* The chip as it is now, but with nothing playing */
 static void take_snapshot(void)
 {
@@ -96,6 +126,11 @@ static void begin(int id)
     silent = 0;
     scsp_restore(second, snapshot);
     copy(SECOND_RAM, SNAPSHOT_RAM, RAM_SIZE);
+#ifdef RENDERER_GLES
+    if (made)
+        effects[id].samples = made->samples[id];
+    else
+#endif
     effects[id].samples = malloc(SECONDS * SCSP_RATE * 2 * sizeof(s16));
     to = commands_of(SECOND_RAM);
     put(&to, 0x05, 6, 127, 0, 0);
@@ -142,6 +177,77 @@ static void make(int samples)
     scsp_use(NULL, 0);
 }
 
+#ifdef RENDERER_GLES
+/* 0: there is no such process */
+static int start_maker(void)
+{
+    const pid_t game = getpid();
+    int i;
+
+    end_maker();
+    for (i = 0; i < EFFECTS; i++) {
+        if (!made)
+            free(effects[i].samples);
+        memset(&effects[i], 0, sizeof effects[i]);
+    }
+    memset(sounds, 0, sizeof sounds);
+    if (made)
+        munmap(made, sizeof *made);
+    made = mmap(NULL, sizeof *made, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (made == MAP_FAILED) {
+        made = NULL;
+        return 0;
+    }
+    maker_from = SDL_GetTicks();
+    maker = fork();
+    if (maker < 0) {
+        munmap(made, sizeof *made);
+        made = NULL;
+        maker = 0;
+        return 0;
+    }
+    if (!maker) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != game)
+            _exit(1);
+        setpriority(PRIO_PROCESS, 0, 5);
+        take_snapshot();
+        while (!ready)
+            make(SCSP_RATE);
+        for (i = 0; i < EFFECTS; i++)
+            made->counts[i] = effects[i].count;
+        made->sum = sounds_sum;
+        __atomic_store_n(&made->done, 1, __ATOMIC_RELEASE);
+        _exit(0);
+    }
+    stale = ready = 0;
+    sounds_sum = 0;                     /* not known yet */
+    making = -1;
+    return 1;
+}
+
+static void look_after_maker(void)
+{
+    int i;
+
+    if (!maker || !waitpid(maker, NULL, WNOHANG))
+        return;
+    maker = 0;
+    if (!__atomic_load_n(&made->done, __ATOMIC_ACQUIRE)) {
+        log_line("the effects could not be made: two at a time");
+        return;
+    }
+    for (i = 0; i < EFFECTS; i++) {
+        effects[i].samples = made->samples[i];
+        effects[i].count = made->counts[i];
+        effects[i].done = 1;
+    }
+    sounds_sum = made->sum;
+    ready = 1;
+    log_line("effects made in %d ms", (int)(SDL_GetTicks() - maker_from));
+}
+#endif
+
 /* ---- what is played ---- */
 
 static int wanted(void)
@@ -151,7 +257,16 @@ static int wanted(void)
 int effects_are_ours(void) { return ready && wanted(); }
 
 /* Other sounds come into the memory, or all stop */
-void effects_forget(void) { stale = 1; ready = 0; wanted_first = -1; memset(sounds, 0, sizeof sounds); }
+void effects_forget(void)
+{
+#ifdef RENDERER_GLES
+    end_maker();
+#endif
+    stale = 1;
+    ready = 0;
+    wanted_first = -1;
+    memset(sounds, 0, sizeof sounds);
+}
 void effects_stop(void) { memset(sounds, 0, sizeof sounds); }
 
 /* What the effects sound like isn't kept: it is much, and follows from the sounds in the memory. If those are the same ones,
@@ -164,7 +279,7 @@ void effects_state(void)
     KEEP(sum), KEEP(sounds);
     if (!state_loads())
         return;
-    if (stale || sum != sounds_sum)
+    if (stale || !sum || sum != sounds_sum)
         effects_forget();
     for (i = 0; i < MOST; i++)
         if (sounds[i].volume > 0 && !effects[sounds[i].id].done)
@@ -361,9 +476,16 @@ void effects_frame(float *to, int samples)
     if (!wanted())
         return;
     if (stale && !r16u(A_sound_map_change) && loaded())
+#ifdef RENDERER_GLES
+        if (!start_maker())
+#endif
         take_snapshot();
     if (stale)
         return;
+#ifdef RENDERER_GLES
+    look_after_maker();
+    if (!made)
+#endif
     make(samples * 6);
     memset(echo, 0, sizeof echo);
     mix(to, echo, samples);

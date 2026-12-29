@@ -325,7 +325,19 @@ int sound_open(void)
     if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &has, NULL))
         room_system(has.channels);
     spec.channels = out_channels = room_channels();
+#ifdef RENDERER_GLES
+    {                                       /* the RG DS Plus takes 44100, but plays it at 48000: SDL is to change it */
+        const SDL_AudioSpec chip = spec;
+        spec.freq = 48000;
+        out = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+        if (out)
+            SDL_SetAudioStreamFormat(out, &chip, NULL);
+        if (out && SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(out), &has, NULL))
+            log_line("sound: %d Hz, %d channels", has.freq, has.channels);
+    }
+#else
     out = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+#endif
     return out && SDL_ResumeAudioStreamDevice(out);
 }
 
@@ -363,6 +375,7 @@ void sound_close(void)
     u32 head[11] = { 0x46464952, 0, 0x45564157, 0x20746D66, 16, 0x00020001, SCSP_RATE, SCSP_RATE * 4, 0x00100004, 0x61746164, 0 };
     int i;
 
+    effects_forget();
     if (out)
         SDL_DestroyAudioStream(out);
     out = NULL;
