@@ -40,7 +40,8 @@ set(RENDERER "gpu" CACHE STRING "gpu: SDL's GPU interface (Vulkan), gles: OpenGL
 if(NOT RENDERER STREQUAL "gpu")
     list(REMOVE_ITEM OURS ${CMAKE_CURRENT_SOURCE_DIR}/src/render.c ${CMAKE_CURRENT_SOURCE_DIR}/src/shaders.h)
     if(RENDERER STREQUAL "gles")
-        list(APPEND OURS ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/render.c ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/handheld.c ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/bottom.c)
+        list(APPEND OURS ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/render.c ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/handheld.c ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/bottom.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/gles/maker.c)
         add_compile_definitions(RENDERER_GLES)
     else()
         list(APPEND OURS ${CMAKE_CURRENT_SOURCE_DIR}/tests/render_none.c)

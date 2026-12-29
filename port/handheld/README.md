@@ -8,6 +8,7 @@ This build is maintained by [KClough](https://github.com/KClough). Please report
 - `port/src/gles/render.c`: the picture. The same shapes and layers as `port/src/render.c`, but without its effects.
 - `port/src/gles/bottom.c`: the second screen, driven beside SDL's KMSDRM.
 - `port/src/gles/handheld.c`: which display the game is on, its refresh, and the BACK button (settings).
+- `port/src/gles/maker.c`: a process of its own that makes the sound effects for "Effects at once: All".
 
 ## What is on the second screen
 The radar, larger and in the middle; energy at the top left; points and time at the top; speed at the right. Behind them the stage's

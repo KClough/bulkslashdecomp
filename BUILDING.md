@@ -56,6 +56,8 @@ CMake uses an installed SDL3, or fetches 3.2.20. For Windows it is built on Linu
 For a Linux handheld with a mobile graphics chip (Adreno, Mali) add `-DMOBILE_GPU=ON`: it draws with the lean shaders of the
 Android version, and Auto resolution may go below the display's.
 
+For the Anbernic RG DS Plus see [port/handheld](port/handheld/README.md).
+
 ## Releases
 ```
 python3 port/tools/package.py windows linux android
