@@ -83,6 +83,7 @@ static void take_snapshot(void)
     put(&to, 0x02, 6, 0, 0, 0);
     put(&to, 0x02, 7, 0, 0, 0);
     put(&to, 0x82, 15, 0, 0, 0);
+    put(&to, 0x0C, 0, 0, 0, 0);         /* the echo of the music, after a state was loaded: a stage begins without it */
     run_silently(SCSP_RATE / 2);
     snapshot = scsp_copy();
     copy(SNAPSHOT_RAM, SECOND_RAM, RAM_SIZE);
