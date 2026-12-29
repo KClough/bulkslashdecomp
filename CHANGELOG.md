@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- A community build for the Anbernic RG DS Plus, with the radar on the second screen (`port/handheld`). Made and maintained by KClough.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added
