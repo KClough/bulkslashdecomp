@@ -1250,6 +1250,17 @@ SDL_Surface *menu_loading(float done)
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(pen, 8, 16, 48, 255);
     SDL_RenderClear(pen);
+#ifdef RENDERER_GLES
+    {                                           /* BULKSLASH_ACCENT, "#rrggbb": the color of the handheld's own menu */
+        const char *given = SDL_getenv("BULKSLASH_ACCENT");
+        const Uint32 c = given && given[0] == '#' && SDL_strlen(given) == 7 ? (Uint32)SDL_strtoul(given + 1, NULL, 16) : 0x4A9FE0;
+        SDL_SetRenderDrawColor(pen, (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255);
+        SDL_RenderDebugText(pen, 120, 84, "BULK SLASH");
+        SDL_RenderRect(pen, &frame);
+        SDL_RenderFillRect(pen, &bar);
+        write(120, 106, 0, "Loading...");
+    }
+#else
     write(120, 84, 1, "BULK SLASH");
     write(80, 106, 0, "Preparing graphics...");
     SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
@@ -1257,6 +1268,7 @@ SDL_Surface *menu_loading(float done)
     SDL_SetRenderDrawColor(pen, 255, 220, 60, 255);
     SDL_RenderFillRect(pen, &bar);
     write(48, 146, 0, "The first start takes longer");
+#endif
     SDL_RenderPresent(pen);
     return picture;
 }

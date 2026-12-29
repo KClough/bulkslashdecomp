@@ -10,6 +10,8 @@ export SDL_VIDEO_DISPLAY_PRIORITY="${BANANA_TOP:-DSI-2}"           # for rgds-sa
 export BULKSLASH_DISPLAY="${BANANA_TOP:-DSI-2}"
 export BULKSLASH_BOTTOM="${BANANA_BOTTOM:-DSI-1}"                   # the radar and the rest; empty: all on the top screen
 export SDL_GAMECONTROLLERCONFIG_FILE="$DIR/gamecontrollerdb.txt" RGDS_SAY_PADS="$DIR/gamecontrollerdb.txt"
+# the loading screen in the color of BananaOS's menu
+export BULKSLASH_ACCENT="$("$DIR/rgds-say" --print-accent 2>/dev/null | sed -n 's/.*title \(#[0-9a-f]*\).*/\1/p')"
 say() { "$DIR/rgds-say" --wait --yes "Back" --no "" "$@" 2>>"$DIR/log.txt"; }
 
 # a .bin alone has no CD music, so a .cue goes first
