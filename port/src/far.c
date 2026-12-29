@@ -16,8 +16,13 @@ enum { FLAGS = 0, NUMBER = 10, SHAPE = 13, RADIUS = 14, HIGH = 16, OFFSET = 44, 
 /* in the list: 257 numbers, then for each its kind, strength, x, y, z, argument, number (and in this the room) */
 enum { COUNT = 512, PLACES = 514, PLACE = 14, MOST = 512, PARTS = 8 };
 enum { NEW = 0, MADE, NOTHING };
-enum { AT_ONCE = 4, AGAIN = 1, WATCHED = 40, SOON = 3 };   /* so many are made in a frame, and made again; frames: that one must
-                                                            * stand still, and until the game has made its own */
+#ifdef RENDERER_GLES
+enum { AT_ONCE = 2, ENOUGH = 4000000 };     /* a handheld needs 5 ms for each, and more in stage 6: no second one after 4 ms */
+#else
+enum { AT_ONCE = 4, ENOUGH = 0 };
+#endif
+enum { AGAIN = 1, WATCHED = 40, SOON = 3 };   /* AT_ONCE are made in a frame, and AGAIN made again; frames: that one must
+                                                 * stand still, and until the game has made its own */
 
 /* The kinds that stand where they are put. 100 more: some do, some drive off; 200 more: they face the player */
 static const u8 standing[7][16] = {
@@ -231,10 +236,13 @@ static void draw_all_far(void)
         if (SDL_abs(at_x - x) > sight(distance) + SQUARE || SDL_abs(at_z - z) > sight(distance) + SQUARE)
             continue;
         if (looks[i].state == NEW && wanted) {
+            const Uint64 from = SDL_GetTicksNS();
             wanted--;
             make_look(&looks[i], p, how == 2);
+            if (ENOUGH && SDL_GetTicksNS() - from > ENOUGH)
+                wanted = 0;
         }
-        else if (how == 3 && looks[i].state == MADE && i >= turn && again) {
+        else if (how == 3 && looks[i].state == MADE && i >= turn && again && (AT_ONCE > 2 || wanted == AT_ONCE)) {
             again--;
             next = i + 1;
             make_look(&looks[i], p, 0);

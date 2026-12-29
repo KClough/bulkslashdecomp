@@ -396,7 +396,7 @@ void sound_close(void)
 
 static void deliver(const s16 *s, int samples, int channels)
 {
-    enum { WANTED = SCSP_RATE / 20 };       /* 50 ms ahead */
+    enum { WANTED = SCSP_RATE / 20, LEAST = SCSP_RATE / 200 };      /* 50 ms ahead; 5: SDL keeps some back for changing the rate, so it is never 0 */
     static const s16 silence[WANTED * CHANNELS];
     int waiting;
 
@@ -413,7 +413,7 @@ static void deliver(const s16 *s, int samples, int channels)
         out_channels = channels;
     }
     waiting = SDL_GetAudioStreamQueued(out) / (2 * channels);
-    if (!waiting)
+    if (waiting < LEAST)
         SDL_PutAudioStreamData(out, silence, WANTED * 2 * channels);
     if (waiting > SCSP_RATE / 4)            /* far ahead */
         return;
