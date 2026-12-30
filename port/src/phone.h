@@ -9,6 +9,13 @@
 #define PHONE 0
 #endif
 
+/* A mobile graphics chip, on Android or in a Linux handheld (cmake -DMOBILE_GPU=ON): the lean shaders, and fewer lines when it is slow */
+#if PHONE || defined(MOBILE_GPU)
+#define MOBILE 1
+#else
+#define MOBILE 0
+#endif
+
 #if PHONE
 #include <SDL3/SDL.h>
 

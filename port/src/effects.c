@@ -5,19 +5,17 @@
 #include <math.h>
 #include <stdlib.h>
 #include "main.h"
+#include "effects.h"
+#include "gles/maker.h"
 #include "input.h"
 #include "scsp.h"
 #include "room.h"
 #include "state.h"
 #include "../gen/addresses.h"
 
-enum { EFFECTS = 32, SECONDS = 8, MOST = 40, ALIKE = 4, BLOCK = 64 };
+enum { MOST = 40, ALIKE = 4, BLOCK = 64 };
 enum { SECOND_RAM = 0x05A80000, RAM_SIZE = 0x80000, SNAPSHOT_RAM = 0x05D80000 };  /* nothing of the Saturn's is there */
 
-typedef struct {
-    s16 *samples;                       /* left and right */
-    int count, done;
-} Sample;
 static Sample effects[EFFECTS];
 static int stale = 1, ready;            /* the sounds in the memory are others now; all are made */
 static Chip *snapshot, *second;
@@ -57,17 +55,23 @@ static void run_silently(int samples)
 
 static u32 commands_of(u32 ram) { return ram + r32u(ram + 0x404); }
 
+static void forget_samples(void)
+{
+    int i;
+
+    for (i = 0; i < EFFECTS; i++) {
+        if (!maker_room(i))
+            free(effects[i].samples);
+        memset(&effects[i], 0, sizeof effects[i]);
+    }
+    memset(sounds, 0, sizeof sounds);
+}
+
 /* The chip as it is now, but with nothing playing */
 static void take_snapshot(void)
 {
     u32 to;
-    int i;
 
-    for (i = 0; i < EFFECTS; i++) {
-        free(effects[i].samples);
-        memset(&effects[i], 0, sizeof effects[i]);
-    }
-    memset(sounds, 0, sizeof sounds);
     free(second);
     free(snapshot);
     second = scsp_copy();
@@ -79,6 +83,7 @@ static void take_snapshot(void)
     put(&to, 0x02, 6, 0, 0, 0);
     put(&to, 0x02, 7, 0, 0, 0);
     put(&to, 0x82, 15, 0, 0, 0);
+    put(&to, 0x0C, 0, 0, 0, 0);         /* the echo of the music, after a state was loaded: a stage begins without it */
     run_silently(SCSP_RATE / 2);
     snapshot = scsp_copy();
     copy(SNAPSHOT_RAM, SECOND_RAM, RAM_SIZE);
@@ -96,7 +101,9 @@ static void begin(int id)
     silent = 0;
     scsp_restore(second, snapshot);
     copy(SECOND_RAM, SNAPSHOT_RAM, RAM_SIZE);
-    effects[id].samples = malloc(SECONDS * SCSP_RATE * 2 * sizeof(s16));
+    effects[id].samples = maker_room(id);
+    if (!effects[id].samples)
+        effects[id].samples = malloc(SECONDS * SCSP_RATE * 2 * sizeof(s16));
     to = commands_of(SECOND_RAM);
     put(&to, 0x05, 6, 127, 0, 0);
     put(&to, 0x01, 6, 0, (u32)id, 0);
@@ -142,6 +149,26 @@ static void make(int samples)
     scsp_use(NULL, 0);
 }
 
+static u32 make_all(void)
+{
+    take_snapshot();
+    while (!ready)
+        make(SCSP_RATE);
+    return sounds_sum;
+}
+
+static void begin_all(void)
+{
+    forget_samples();
+    if (!maker_start(make_all, effects)) {
+        take_snapshot();
+        return;
+    }
+    stale = ready = 0;
+    sounds_sum = 0;                     /* not known yet */
+    making = -1;
+}
+
 /* ---- what is played ---- */
 
 static int wanted(void)
@@ -151,7 +178,14 @@ static int wanted(void)
 int effects_are_ours(void) { return ready && wanted(); }
 
 /* Other sounds come into the memory, or all stop */
-void effects_forget(void) { stale = 1; ready = 0; wanted_first = -1; memset(sounds, 0, sizeof sounds); }
+void effects_forget(void)
+{
+    maker_end();
+    stale = 1;
+    ready = 0;
+    wanted_first = -1;
+    memset(sounds, 0, sizeof sounds);
+}
 void effects_stop(void) { memset(sounds, 0, sizeof sounds); }
 
 /* What the effects sound like isn't kept: it is much, and follows from the sounds in the memory. If those are the same ones,
@@ -164,7 +198,7 @@ void effects_state(void)
     KEEP(sum), KEEP(sounds);
     if (!state_loads())
         return;
-    if (stale || sum != sounds_sum)
+    if (stale || !sum || sum != sounds_sum)
         effects_forget();
     for (i = 0; i < MOST; i++)
         if (sounds[i].volume > 0 && !effects[sounds[i].id].done)
@@ -361,10 +395,13 @@ void effects_frame(float *to, int samples)
     if (!wanted())
         return;
     if (stale && !r16u(A_sound_map_change) && loaded())
-        take_snapshot();
+        begin_all();
     if (stale)
         return;
-    make(samples * 6);
+    if (maker_done(effects, &sounds_sum))
+        ready = 1;
+    if (!maker_room(0))
+        make(samples * 6);
     memset(echo, 0, sizeof echo);
     mix(to, echo, samples);
     room_echo(echo, to, samples);

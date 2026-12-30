@@ -23,7 +23,7 @@ This branch adds the **New Nintendo 3DS**, with stereoscopic 3D: see [port/n3ds]
 - **Sound:** all effects at once, 5.1, 7.1 or headphones, echo, bass, clearer sound, separate volumes.
 - **Controls:** modern dual-stick or original layout, keyboard and mouse with mouse steering, rumble. Everything can be remapped.
 - **Android:** touch controls, and custom GPU drivers (like Turnip on Snapdragon).
-- **Save states:** six slots, at any point in the game.
+- **Save states:** six slots, at any point in the game. They only work with the version that made them, so use the game's own saves to keep your progress. Don't load states from people you don't trust.
 - **Cheats**, restart from the menu, an FPS counter.
 - Portable, no runtimes to install, and every setting works on the command line.
 

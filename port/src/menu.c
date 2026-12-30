@@ -19,8 +19,8 @@ enum { ON_3DS = 0 };
 #define KEYS "keys 2\n"
 #define PC(page) page
 const Settings as_on_the_saturn = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .sampling = 1, .vsync = 1, .auto_resolution = 1, .full_speed = 1, .fov = 60, .mouse_speed = 5, .volume = 10, .music_volume = 10, .effects_volume = 10, .voice_volume = 10 };
-const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = PHONE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
-                          .glow = 1, .explosion_light = 1, .corners = !PHONE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
+const Settings modern = { .touch_size = 1, .touch_opacity = 4, .touch_steering = 5, .auto_resolution = 1, .full_speed = 1, .vsync = 1, .fov = 60, .shape = 5, .panels_out = 1, .sampling = MOBILE ? 1 : 2, .smooth_motion = 1, .mouse_speed = 5, .control_style = 1, .far_view = 1, .far_objects = 1, .smooth_mesh = 1, .smooth_films = 1, .film_motion = 1,
+                          .glow = 1, .explosion_light = 1, .corners = !MOBILE, .water = 1, .calm_ground = 1, .speakers = 1, .clear = 1, .volume = 10, .music_volume = 10, .effects_volume = 10,
                           .voice_volume = 10, .more_effects = 1 };
 #endif
 Settings settings;
@@ -61,7 +61,8 @@ enum {
 #endif
        ABOUT, MAIN, PAGES, NOWHERE };
 #endif
-enum { SCREEN_OF_PC = PHONE || ON_3DS ? NOWHERE : SCREEN,         /* a phone's picture always fills the screen */
+/* a phone's picture always fills the screen */
+enum {
 #if PHONE
        FINGERS = ON_TOUCH };
 #else
@@ -69,6 +70,13 @@ enum { SCREEN_OF_PC = PHONE || ON_3DS ? NOWHERE : SCREEN,         /* a phone's p
 #endif
 #if !STATES
 enum { ON_STATES = NOWHERE + 1 };
+#endif
+#ifdef RENDERER_GLES                        /* what gles/render.c hasn't, and a handheld: the RG DS Plus' right stick rests far from its middle */
+#define SMOOTH_HELP "60 FPS instead of 30, but uneven in busy places"
+enum { SCREEN_OF_GPU = NOWHERE, PICTURE_OF_GPU = NOWHERE, EFFECTS_OF_GPU = NOWHERE, MOUSE_LINES = NOWHERE, RIGHT_STICK = NOWHERE };
+#else
+#define SMOOTH_HELP "Higher FPS: as many pictures as your monitor shows"
+enum { SCREEN_OF_GPU = SCREEN, PICTURE_OF_GPU = PICTURE, EFFECTS_OF_GPU = EFFECTS, MOUSE_LINES = CONTROLS, RIGHT_STICK = CONTROLS };
 #endif
 static const char *const sticks[] = { "Off", "L and R", "Twin-Stick" };
 static const char *const touches[] = { "Automatic", "Always", "Off" };
@@ -109,8 +117,12 @@ static const char *const link_helps[] = {
 #if STATES
     "Keep the game as it is now, and go back to it",
 #endif
+#ifdef RENDERER_GLES
+    "Field of view, smooth motion, distance, FPS", "Colors, movies, scan lines", "Transparency",
+#else
     PHONE ? "Aspect ratio, resolution, FPS" : "Aspect ratio, resolution, full screen, FPS",
     "Colors, textures, scan lines", "Glow, shadows, water, floors, motion blur",
+#endif
     "Speakers, echo, bass", "Music, effects, voices", "Rumble, sticks, invert Y", "Keys, mouse and pad", "Energy, time, weapons",
 #if PHONE
     "Graphics driver, another disc", "Buttons on the screen: size, place, steering",
@@ -125,39 +137,39 @@ typedef struct {
     const char *const *words;       /* or numbers */
 } Line;
 static const Line lines[] = {
-    { SCREEN, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, (int)SDL_arraysize(shapes) - 1, shapes },
-    { SCREEN, "HUD", "panels_out", ON_3DS ? "Below: on the lower screen" : "Where it is in a wide picture", &settings.panels_out, 0, (int)SDL_arraysize(places) - 1, places },
-    { PC(SCREEN), "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
-    { PC(SCREEN), "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
+    { SCREEN_OF_GPU, "Aspect ratio", "shape", "Wider: you see more at the sides", &settings.shape, 0, (int)SDL_arraysize(shapes) - 1, shapes },
+    { SCREEN_OF_GPU, "HUD", "panels_out", ON_3DS ? "Below: on the lower screen" : "Where it is in a wide picture", &settings.panels_out, 0, (int)SDL_arraysize(places) - 1, places },
+    { PC(SCREEN_OF_GPU), "Resolution", "resolution", "More than your monitor has only smooths the edges", &settings.resolution, 0, 8, resolutions },
+    { PC(SCREEN_OF_GPU), "Smooth edges", "sampling", "Needs a fast card at 4K and up", &settings.sampling, 1, 4, sizes },
 #if PHONE
     { NOWHERE, "GPU at full speed", "full_speed", "", &settings.full_speed, 0, 1, off_on },
 #endif
-    { PC(SCREEN), "Auto resolution", "auto_resolution", PHONE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
+    { PC(SCREEN_OF_GPU), "Auto resolution", "auto_resolution", MOBILE ? "Lowers it to keep the FPS up" : "Lowers it to keep the FPS up, but not below your monitor's", &settings.auto_resolution, 0, 1, off_on },
     { PC(SCREEN), "Field of view", "fov", "Degrees in a 4:3 picture, more in a wide one; 60 is the game's", &settings.fov, 50, 100, NULL },
-    { PC(SCREEN), "Smooth motion", "smooth_motion", "Higher FPS: as many pictures as your monitor shows", &settings.smooth_motion, 0, 1, off_on },
+    { PC(SCREEN), "Smooth motion", "smooth_motion", SMOOTH_HELP, &settings.smooth_motion, 0, 1, off_on },
     { SCREEN, "View distance", "far_view", ON_3DS ? "Farther may slow the game down" : "How far away buildings show", &settings.far_view, 0, 2, views },
     { PC(SCREEN), "Object distance", "far_objects", "How far away enemies and objects show, but not flying ones", &settings.far_objects, 0, 2, views },
-    { PC(SCREEN), "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
-    { SCREEN_OF_PC, "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
+    { PC(SCREEN_OF_GPU), "Vsync", "vsync", "Off: less input lag, but the picture may tear", &settings.vsync, 0, 1, off_on },
+    { PC(PHONE ? NOWHERE : SCREEN_OF_GPU), "Full screen", "full_screen", "Also F11", &settings.full_screen, 0, 1, off_on },
     { PC(SCREEN), "FPS counter", "show_fps", "Pictures shown each second", &settings.show_fps, 0, 1, off_on },
     { PC(SCREEN), "Performance log", "performance_log", PHONE ? "Send it: press long on the app's icon, Share log" : "Writes performance.txt in the folder data", &settings.performance_log, 0, 1, off_on },
-    { PICTURE, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
+    { PICTURE_OF_GPU, "Smooth textures", "smooth_textures", "Soft, or edges drawn anew", &settings.smooth_textures, 0, 2, textures },
     { PICTURE, "Smooth films", "smooth_films", "No square dots in the movies, and all of their colors", &settings.smooth_films, 0, 1, off_on },
     { PICTURE, "Film motion", "film_motion", "Adds pictures: the movies have 15 a second or fewer", &settings.film_motion, 0, 2, film_rates },
-    { PICTURE, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
+    { PICTURE_OF_GPU, "Sharper", "sharper", "Finer lines stand out more", &settings.sharper, 0, 2, strengths },
     { PICTURE, "TV colors", "tv_colors", "Deeper, as on a TV of 1997", &settings.tv_colors, 0, 1, off_on },
     { PICTURE, "Scan lines", "scan_lines", "Dark between a TV's lines", &settings.scan_lines, 0, 3, darks },
     { PICTURE, "Brightness", "brightness", "", &settings.brightness, -5, 5, NULL },
     { PICTURE, "Contrast", "contrast", "", &settings.contrast, -5, 5, NULL },
     { PICTURE, "Gamma", "gamma", "More: lighter in the middle", &settings.gamma, -5, 5, NULL },
     { PICTURE, "Saturation", "saturation", "How colorful it is", &settings.saturation, -5, 5, NULL },
-    { EFFECTS, "Glow", "glow", "Explosions, shots and engines", &settings.glow, 0, 2, strengths },
-    { EFFECTS, "Light of explosions", "explosion_light", "It falls on what is near", &settings.explosion_light, 0, 2, strengths },
-    { EFFECTS, "Ambient occlusion", "corners", "Soft shadows where things stand or meet", &settings.corners, 0, 2, strengths },
-    { EFFECTS, "Water reflection", "water", "Of the sky and buildings, in stages 1 and 6", &settings.water, 0, 2, strengths },
-    { EFFECTS, "Shiny floors", "floors", "Reflections on the floor in stages 2, 5 and 7", &settings.floors, 0, 2, strengths },
-    { EFFECTS, "Motion blur", "motion_blur", "Your machine stays sharp", &settings.motion_blur, 0, 2, strengths },
-    { EFFECTS, "Distant ground", "calm_ground", "Calm: it flickers less", &settings.calm_ground, 0, 1, calm },
+    { EFFECTS_OF_GPU, "Glow", "glow", "Explosions, shots and engines", &settings.glow, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Light of explosions", "explosion_light", "It falls on what is near", &settings.explosion_light, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Ambient occlusion", "corners", "Soft shadows where things stand or meet", &settings.corners, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Water reflection", "water", "Of the sky and buildings, in stages 1 and 6", &settings.water, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Shiny floors", "floors", "Reflections on the floor in stages 2, 5 and 7", &settings.floors, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Motion blur", "motion_blur", "Your machine stays sharp", &settings.motion_blur, 0, 2, strengths },
+    { EFFECTS_OF_GPU, "Distant ground", "calm_ground", "Calm: it flickers less", &settings.calm_ground, 0, 1, calm },
     { EFFECTS, "Smooth transparency", "smooth_mesh", "Instead of every second dot", &settings.smooth_mesh, 0, 1, off_on },
     { VOLUME, "Volume", "volume", "Of everything", &settings.volume, 0, 10, NULL },
     { VOLUME, "Music", "music_volume", "", &settings.music_volume, 0, 10, NULL },
@@ -195,13 +207,13 @@ static const Line lines[] = {
     { NOWHERE, "", "touch_stick_y", "", &settings.touch_moved[8][1], -4000, 4000, NULL },
     { PC(CONTROLS), "Rumble", "rumble", "Hits, explosions, heavy weapons", &settings.rumble, 0, 2, strengths },
     { CONTROLS, "Control style", "control_style", "Modern: left and right turn the plane, L and R slide it", &settings.control_style, 0, 1, styles },
-    { CONTROLS, ON_3DS ? "C-Stick" : "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
-    { PC(CONTROLS), "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
+    { RIGHT_STICK, ON_3DS ? "C-Stick" : "Right stick", "right_stick", "In the original style. Twin-Stick: for controller type D", &settings.right_stick, 0, 2, sticks },
+    { PC(RIGHT_STICK), "Swap sticks", "swap_sticks", "In flight: walk with the left stick, fly with the right one", &settings.swap_sticks, 0, 2, whens },
     { CONTROLS, ON_3DS ? "Invert Circle Pad" : "Invert left Y", "invert_left", ON_3DS ? "Up and down change places" : "Up and down change places on the left stick", &settings.invert_left, 0, 2, whens },
-    { PC(CONTROLS), "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
-    { PC(CONTROLS), "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
-    { PC(CONTROLS), "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
-    { PC(CONTROLS), "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
+    { PC(RIGHT_STICK), "Invert right Y", "invert_right", "Up and down change places on the right stick", &settings.invert_right, 0, 2, whens },
+    { PC(MOUSE_LINES), "Mouse steering", "mouse", "Turns the robot, points the plane. Its buttons: page Buttons", &settings.mouse, 0, 1, off_on },
+    { PC(MOUSE_LINES), "Mouse speed", "mouse_speed", "How far you turn when you move it", &settings.mouse_speed, 1, 10, NULL },
+    { PC(MOUSE_LINES), "Invert mouse Y", "invert_mouse", "Off: move it forward to point the plane up", &settings.invert_mouse, 0, 1, off_on },
     { CHEATS, "Infinite energy", "energy_stays", "Hits do no harm", &settings.energy_stays, 0, 1, off_on },
     { CHEATS, "Infinite time", "time_stays", "The clock of a stage stands still", &settings.time_stays, 0, 1, off_on },
     { CHEATS, "Infinite weapons", "weapon_stays", "A weapon you find never runs out", &settings.weapon_stays, 0, 1, off_on },
@@ -468,6 +480,12 @@ void settings_read(void)
 
     settings = ON_3DS ? modern : as_on_the_saturn;
     settings.control_style = 1;
+#ifdef RENDERER_GLES
+    settings.touch = 2;
+    settings.far_view = settings.far_objects = 2;
+    settings.more_effects = settings.speakers = settings.clear = settings.smooth_mesh = settings.smooth_films = 1;
+    settings.film_motion = 2;           /* 60 is too much for it */
+#endif
     input_defaults();
     path_of(path, sizeof path);
     text = SDL_LoadFile(path, NULL);
@@ -1270,6 +1288,17 @@ SDL_Surface *menu_loading(float done)
     SDL_SetRenderDrawBlendMode(pen, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(pen, 8, 16, 48, 255);
     SDL_RenderClear(pen);
+#ifdef RENDERER_GLES
+    {                                           /* BULKSLASH_ACCENT, "#rrggbb": the color of the handheld's own menu */
+        const char *given = SDL_getenv("BULKSLASH_ACCENT");
+        const Uint32 c = given && given[0] == '#' && SDL_strlen(given) == 7 ? (Uint32)SDL_strtoul(given + 1, NULL, 16) : 0x4A9FE0;
+        SDL_SetRenderDrawColor(pen, (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255);
+        SDL_RenderDebugText(pen, 120, 84, "BULK SLASH");
+        SDL_RenderRect(pen, &frame);
+        SDL_RenderFillRect(pen, &bar);
+        write(120, 106, 0, "Loading...");
+    }
+#else
     write(120, 84, 1, "BULK SLASH");
     write(80, 106, 0, "Preparing graphics...");
     SDL_SetRenderDrawColor(pen, 120, 160, 220, 255);
@@ -1277,6 +1306,7 @@ SDL_Surface *menu_loading(float done)
     SDL_SetRenderDrawColor(pen, 255, 220, 60, 255);
     SDL_RenderFillRect(pen, &bar);
     write(48, 146, 0, "The first start takes longer");
+#endif
     SDL_RenderPresent(pen);
     return picture;
 }

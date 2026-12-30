@@ -48,6 +48,7 @@ u16 pad_buttons(void);                              /* as the Saturn's: 0 is pre
 /* disc.c */
 FILE *open_file(const char *path);                  /* to read */
 int disc_open(const char *path, char *why, int size);
+float disc_ahead(void);                            /* how much of that is done: 1 is all */
 void disc_read_ahead(void);                        /* on another thread, for the disc that is played */
 void disc_close(void);
 int disc_read(u32 sector, void *to);                /* the 2048 bytes of a sector */
@@ -99,6 +100,7 @@ typedef struct {
     float at[NUMBERS];                              /* VDP2's rotation parameters, as numbers */
 } Turning;
 void turning_screens(Turning two[2], float part);
+int ground_by_table(const Turning *t, double x, double y, double to[2]);     /* 0: nothing is there, -1: this can't tell */
 int sky_seen(const Turning *sky, float part, float *middle, float *horizon);
 void direction_of(float x, float y, float z, float to[3]);  /* right, up, forward, as the camera sees it; near: shorter than 1 */
 float distance_of(float x, float y, float z);        /* from the camera */
