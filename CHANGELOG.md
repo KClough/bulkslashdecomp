@@ -5,6 +5,10 @@
 ### Added
 - A community build for the Anbernic RG DS Plus, with the radar on the second screen (`port/handheld`). Made and maintained by KClough.
 
+### Fixed
+- After a pause, the sound could crackle for some seconds: its buffer wasn't filled up again.
+- "Effects at once: All": after a save state was loaded into a newly started game, the effects had the echo of the music in them, and took much longer to be made.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added
